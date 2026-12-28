@@ -15,6 +15,7 @@ const adminTabs = [
   { id: 'personal', label: 'My personal', short: 'Personal' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
+  { id: 'in_progress', label: 'In progress', short: 'Active' },
   { id: 'delayed', label: 'Delayed', short: 'Delayed' },
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
   { id: 'completed', label: 'Completed', short: 'Done' },
@@ -26,7 +27,8 @@ const employeeTabs = [
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Soon' },
   { id: 'pending', label: 'Pending', short: 'Pending' },
-  { id: 'delayed', label: 'Delayed', short: 'Delayed' },
+  { id: 'in_progress', label: 'In progress', short: 'Active' },
+  { id: 'delayed', label: 'Delayed / unable', short: 'Delayed' },
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
   { id: 'completed', label: 'Completed', short: 'Done' },
 ];
@@ -45,8 +47,14 @@ const TasksPage = () => {
 
   const query = useMemo(() => {
     const params = {};
-    if (activeTab !== 'all') params.view = activeTab;
-    if (activeTab === 'pending') params.status = 'PENDING';
+    const viewTabs = ['all', 'my', 'today', 'upcoming', 'overdue', 'completed', 'delayed', 'assigned', 'personal', 'requests', 'in_progress'];
+    if (viewTabs.includes(activeTab) && activeTab !== 'all') {
+      params.view = activeTab;
+    }
+    if (activeTab === 'pending') {
+      params.status = 'PENDING';
+      delete params.view;
+    }
     if (search.trim()) params.search = search.trim();
     return params;
   }, [activeTab, search]);

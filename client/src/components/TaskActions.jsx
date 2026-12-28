@@ -58,7 +58,7 @@ const TaskActions = ({
           </button>
           {employeeWorkflow && task.status !== 'DELAYED' && (
             <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'DELAYED')}>
-              Delayed
+              Unable / delayed
             </button>
           )}
         </>

@@ -2,9 +2,16 @@ const User = require('../models/User');
 
 const listUsers = async (req, res) => {
   try {
-    const users = await User.find({ isActive: true })
-      .select('name email role')
-      .sort({ role: 1, name: 1 });
+    let query = { isActive: true };
+
+    if (req.user.role !== 'BOSS') {
+      query = {
+        isActive: true,
+        $or: [{ _id: req.user._id }, { role: 'BOSS' }],
+      };
+    }
+
+    const users = await User.find(query).select('name email role').sort({ role: 1, name: 1 });
 
     return res.json({
       users: users.map((user) => ({

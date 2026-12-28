@@ -36,7 +36,9 @@ const getTaskReports = async (req, res) => {
       filter.assignedTo = req.user._id;
     }
 
-    const tasks = await Task.find(filter).populate('assignedTo', 'name email role');
+    const tasks = await Task.find(filter)
+      .populate('assignedTo', 'name email role')
+      .populate('assignedBy', 'name email role');
 
     const summary = {
       total: tasks.length,
@@ -98,11 +100,29 @@ const getTaskReports = async (req, res) => {
       }))
       .slice(0, 40);
 
+    let adminPersonal = null;
+    if (req.user.role === 'BOSS') {
+      const personalTasks = tasks.filter(
+        (task) =>
+          String(task.assignedTo?._id || task.assignedTo) === String(req.user._id) &&
+          String(task.assignedBy?._id || task.assignedBy) === String(req.user._id)
+      );
+      adminPersonal = {
+        total: personalTasks.length,
+        completed: personalTasks.filter((t) => COMPLETED_STATUSES.includes(t.status)).length,
+        pending: personalTasks.filter((t) => ACTIVE_STATUSES.includes(t.status)).length,
+        overdue: personalTasks.filter((t) => isOverdueTask(t, now)).length,
+      };
+    }
+
     return res.json({
       period,
       range: { start: startKey, end: todayKey },
       summary,
-      byEmployee: Object.values(byEmployee),
+      byEmployee: Object.values(byEmployee).filter(
+        (row) => row.user?.role === 'BUSINESS_HEAD' || String(row.user?._id) !== String(req.user._id)
+      ),
+      adminPersonal,
       delayRecords,
     });
   } catch (error) {

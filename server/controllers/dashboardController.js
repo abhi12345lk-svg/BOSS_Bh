@@ -4,7 +4,7 @@ const DailyReport = require('../models/DailyReport');
 const Reminder = require('../models/Reminder');
 const User = require('../models/User');
 const { getIstDayBounds } = require('../utils/dateRange');
-const { ACTIVE_STATUSES, serializeTask } = require('../utils/taskHelpers');
+const { ACTIVE_STATUSES, COMPLETED_STATUSES, serializeTask, isOverdueTask } = require('../utils/taskHelpers');
 
 const populateTask = (query) =>
   query.populate('assignedBy', 'name email role').populate('assignedTo', 'name email role');
@@ -17,45 +17,58 @@ const getDashboard = async (req, res) => {
 
     const assignedToMe = { assignedTo: userId, isArchived: { $ne: true } };
 
-    const [todayTasks, pendingTasksCount, completedTasksCount, todaySchedule, upcomingReminders, nextScheduledEvent, todayReport] =
-      await Promise.all([
-        populateTask(
-          Task.find({
-            ...assignedToMe,
-            status: { $in: ACTIVE_STATUSES },
-            $or: [
-              { dueAt: { $gte: start, $lte: end } },
-              { startAt: { $gte: start, $lte: end } },
-              { dueAt: { $lt: now } },
-            ],
-          }).sort({ dueAt: 1, priority: 1 })
-        ),
-        Task.countDocuments({
+    const [
+      todayTasks,
+      pendingTasksCount,
+      completedTasksCount,
+      overdueTasksCount,
+      todaySchedule,
+      upcomingReminders,
+      nextScheduledEvent,
+      todayReport,
+    ] = await Promise.all([
+      populateTask(
+        Task.find({
           ...assignedToMe,
           status: { $in: ACTIVE_STATUSES },
-        }),
-        Task.countDocuments({
-          ...assignedToMe,
-          status: { $in: ['COMPLETED', 'REVIEWED'] },
-        }),
-        ScheduleEvent.find({
-          userId,
-          startAt: { $lte: end },
-          endAt: { $gte: start },
-        }).sort({ startAt: 1 }),
-        Reminder.find({
-          userId,
-          isSent: false,
-          remindAt: { $gte: now },
-        })
-          .sort({ remindAt: 1 })
-          .limit(8),
-        ScheduleEvent.findOne({
-          userId,
-          endAt: { $gte: now },
-        }).sort({ startAt: 1 }),
-        DailyReport.findOne({ userId, reportDate: todayKey }),
-      ]);
+          $or: [
+            { dueAt: { $gte: start, $lte: end } },
+            { startAt: { $gte: start, $lte: end } },
+            { dueAt: { $lt: now } },
+          ],
+        }).sort({ dueAt: 1, priority: 1 })
+      ),
+      Task.countDocuments({
+        ...assignedToMe,
+        status: { $in: ACTIVE_STATUSES },
+      }),
+      Task.countDocuments({
+        ...assignedToMe,
+        status: { $in: COMPLETED_STATUSES },
+      }),
+      Task.countDocuments({
+        ...assignedToMe,
+        dueAt: { $lt: now },
+        status: { $nin: COMPLETED_STATUSES },
+      }),
+      ScheduleEvent.find({
+        userId,
+        startAt: { $lte: end },
+        endAt: { $gte: start },
+      }).sort({ startAt: 1 }),
+      Reminder.find({
+        userId,
+        isSent: false,
+        remindAt: { $gte: now },
+      })
+        .sort({ remindAt: 1 })
+        .limit(8),
+      ScheduleEvent.findOne({
+        userId,
+        endAt: { $gte: now },
+      }).sort({ startAt: 1 }),
+      DailyReport.findOne({ userId, reportDate: todayKey }),
+    ]);
 
     const todayMeetings = todaySchedule.filter((event) => event.eventType === 'MEETING');
 
@@ -63,6 +76,7 @@ const getDashboard = async (req, res) => {
       todayTasks: todayTasks.map((task) => serializeTask(task, now)),
       pendingTasksCount,
       completedTasksCount,
+      overdueTasksCount,
       todaySchedule,
       todayMeetings,
       todayReportStatus: todayReport ? 'submitted' : 'pending',
@@ -71,45 +85,54 @@ const getDashboard = async (req, res) => {
     };
 
     if (req.user.role === 'BOSS') {
-      const businessHead = await User.findOne({ role: 'BUSINESS_HEAD', isActive: true });
+      const employees = await User.find({ role: 'BUSINESS_HEAD', isActive: true }).select('name email role');
+      const employeeIds = employees.map((user) => user._id);
 
-      const [bhPendingTasks, bhTodayReport, statusGroups, pendingTaskRequests, pendingReviews, pendingRevisions] =
+      const [employeePendingTasks, dailyReportsToday, statusGroups, pendingTaskRequests, pendingReviews, pendingRevisions] =
         await Promise.all([
-        businessHead
-          ? populateTask(
-              Task.find({
-                assignedTo: businessHead._id,
-                isArchived: { $ne: true },
-                status: { $in: ACTIVE_STATUSES },
-              }).sort({ dueAt: 1, createdAt: -1 })
-            )
-          : [],
-        businessHead ? DailyReport.findOne({ userId: businessHead._id, reportDate: todayKey }) : null,
-        Task.aggregate([
-          { $match: { isArchived: { $ne: true } } },
-          { $group: { _id: '$status', count: { $sum: 1 } } },
-        ]),
-        populateTask(
-          Task.find({
-            isArchived: { $ne: true },
-            isRequest: true,
-            requestStatus: 'PENDING',
-          }).sort({ createdAt: -1 })
-        ),
-        populateTask(
-          Task.find({
-            isArchived: { $ne: true },
-            status: 'COMPLETED',
-            assignedTo: { $ne: userId },
-          }).sort({ completedAt: -1 })
-        ),
-        populateTask(
-          Task.find({
-            isArchived: { $ne: true },
-            revisedDueStatus: 'PENDING',
-          }).sort({ updatedAt: -1 })
-        ),
-      ]);
+          populateTask(
+            Task.find({
+              assignedTo: { $in: employeeIds },
+              isArchived: { $ne: true },
+              status: { $in: ACTIVE_STATUSES },
+            }).sort({ dueAt: 1, createdAt: -1 })
+          ),
+          employeeIds.length
+            ? DailyReport.find({ userId: { $in: employeeIds }, reportDate: todayKey })
+            : [],
+          Task.aggregate([
+            { $match: { isArchived: { $ne: true } } },
+            { $group: { _id: '$status', count: { $sum: 1 } } },
+          ]),
+          populateTask(
+            Task.find({
+              isArchived: { $ne: true },
+              isRequest: true,
+              requestStatus: 'PENDING',
+            }).sort({ createdAt: -1 })
+          ),
+          populateTask(
+            Task.find({
+              isArchived: { $ne: true },
+              status: 'COMPLETED',
+              assignedTo: { $ne: userId },
+            }).sort({ completedAt: -1 })
+          ),
+          populateTask(
+            Task.find({
+              isArchived: { $ne: true },
+              revisedDueStatus: 'PENDING',
+            }).sort({ updatedAt: -1 })
+          ),
+        ]);
+
+      const employeeDaily = employees.map((employee) => {
+        const report = dailyReportsToday.find((row) => String(row.userId) === String(employee._id));
+        return {
+          user: { id: employee._id, name: employee.name, role: employee.role },
+          submitted: Boolean(report),
+        };
+      });
 
       const allTasksSummary = {
         total: 0,
@@ -126,12 +149,12 @@ const getDashboard = async (req, res) => {
         allTasksSummary.total += group.count;
       });
 
+      const overdueAssigned = employeePendingTasks.filter((task) => isOverdueTask(task, now));
+
       payload.bossOverview = {
-        bhPendingTasks: bhPendingTasks.map((task) => serializeTask(task, now)),
-        bhTodayReport: {
-          status: bhTodayReport ? 'submitted' : 'pending',
-          report: bhTodayReport,
-        },
+        employeePendingTasks: employeePendingTasks.map((task) => serializeTask(task, now)),
+        employeeDaily,
+        overdueAssignedCount: overdueAssigned.length,
         allTasksSummary,
         pendingTaskRequests: pendingTaskRequests.map((task) => serializeTask(task, now)),
         pendingReviews: pendingReviews.map((task) => serializeTask(task, now)),

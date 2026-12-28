@@ -102,6 +102,29 @@ const TaskReportsPage = ({ embedded = false }) => {
             </table>
           </section>
 
+          {isBoss && data.adminPersonal && (
+            <article className="page-card p-5">
+              <h2 className="text-sm font-semibold text-slate-900">Admin personal task tracking</h2>
+              <div className="ins-table-scroll mt-4">
+                <table className="w-full max-w-md text-left text-sm">
+                  <tbody>
+                    {[
+                      ['Personal tasks', data.adminPersonal.total],
+                      ['Completed', data.adminPersonal.completed],
+                      ['Active', data.adminPersonal.pending],
+                      ['Overdue', data.adminPersonal.overdue],
+                    ].map(([label, value]) => (
+                      <tr key={label} className="border-t border-slate-100 first:border-0">
+                        <td className="py-2 pr-4 text-slate-600">{label}</td>
+                        <td className="py-2 font-semibold text-slate-900">{value}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </article>
+          )}
+
           {isBoss && (
             <article className="page-card p-5">
               <h2 className="text-sm font-semibold text-slate-900">Employee-wise task performance</h2>

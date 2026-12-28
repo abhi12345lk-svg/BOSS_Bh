@@ -82,7 +82,11 @@ const listTasks = async (req, res) => {
     }
 
     if (req.user.role !== 'BOSS') {
-      filter.$or = [{ assignedBy: req.user._id }, { assignedTo: req.user._id }];
+      filter.$or = [
+        { assignedTo: req.user._id },
+        { assignedBy: req.user._id, assignedTo: req.user._id },
+        { assignedBy: req.user._id, isRequest: true },
+      ];
     }
 
     if (status) {
@@ -351,6 +355,17 @@ const updateTask = async (req, res) => {
 
     if (!isBoss && !isOwnerOrAssignee) {
       return res.status(403).json({ message: 'You can edit only your own or assigned tasks' });
+    }
+
+    const isEmployeeAssigneeOnly =
+      !isBoss &&
+      idsEqual(task.assignedTo, req.user._id) &&
+      !idsEqual(task.assignedBy, req.user._id);
+
+    if (isEmployeeAssigneeOnly) {
+      return res.status(403).json({
+        message: 'Assigned tasks can be updated via status, remarks, attachments, and comments only',
+      });
     }
 
     const { title, description, assignedTo, priority, startAt, dueAt, completionNotes } = req.body;

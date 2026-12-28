@@ -11,7 +11,7 @@ export const statusLabel = (status) =>
     COMPLETED: 'Awaiting approval',
     REVIEWED: 'Completed',
     CANCELLED: 'Cancelled',
-    DELAYED: 'Delayed',
+    DELAYED: 'Delayed / unable to complete',
   }[status] || status);
 
 export const displayTaskStatus = (task) => {

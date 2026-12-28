@@ -108,11 +108,11 @@ const DashboardPage = () => {
           <p className="mt-2 text-xl font-semibold">{data.completedTasksCount}</p>
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">Today’s meetings</p>
-          <p className="mt-2 text-xl font-semibold">{data.todayMeetings?.length || 0}</p>
+          <p className="text-xs text-slate-500">Overdue tasks</p>
+          <p className="mt-2 text-xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">Daily report</p>
+          <p className="text-xs text-slate-500">{isBoss ? 'Daily summaries' : 'My daily summary'}</p>
           <p className="mt-2 text-xl font-semibold capitalize">{data.todayReportStatus}</p>
         </article>
       </section>
@@ -167,28 +167,58 @@ const DashboardPage = () => {
             <article className="page-card p-5">
               <h3 className="text-sm font-semibold text-slate-900">Employee pending tasks</h3>
               <div className="mt-4 space-y-3">
-                {(data.bossOverview.bhPendingTasks || []).length === 0 && (
+                {(data.bossOverview.employeePendingTasks || []).length === 0 && (
                   <EmptyState text="Employees have no pending tasks." />
                 )}
-                {(data.bossOverview.bhPendingTasks || []).map((task) => (
+                {(data.bossOverview.employeePendingTasks || []).slice(0, 6).map((task) => (
                   <Link key={task._id} to={`/tasks/${task._id}`} className="block border border-slate-100 p-3 hover:bg-slate-50">
                     <div className="flex items-center justify-between gap-3">
                       <p className="text-sm font-medium text-slate-900">{task.title}</p>
                       <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">Due {formatISTDateTime(task.dueAt)}</p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      {task.assignedTo?.name} · Due {formatISTDateTime(task.dueAt)}
+                    </p>
                   </Link>
                 ))}
               </div>
+              <Link to="/reports" className="mt-3 inline-block text-sm text-slate-900 underline">
+                Open reports
+              </Link>
             </article>
 
             <article className="page-card p-5">
-              <h3 className="text-sm font-semibold text-slate-900">Employee daily report</h3>
-              <p className="mt-3 text-sm capitalize text-slate-700">{data.bossOverview.bhTodayReport?.status}</p>
-              <p className="mt-2 text-sm text-slate-500">
-                {data.bossOverview.bhTodayReport?.status === 'submitted'
-                  ? 'Today’s report has been submitted.'
-                  : 'Today’s report is still pending.'}
+              <h3 className="text-sm font-semibold text-slate-900">Employee daily submission (today)</h3>
+              <div className="ins-table-scroll mt-4">
+                <table className="min-w-[20rem] w-full text-left text-sm">
+                  <thead className="text-xs text-slate-500">
+                    <tr>
+                      <th className="pb-2 pr-3 font-medium">Employee</th>
+                      <th className="pb-2 font-medium">Status</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {(data.bossOverview.employeeDaily || []).map((row) => (
+                      <tr key={row.user?.id} className="border-t border-slate-100">
+                        <td className="py-2 pr-3">{row.user?.name || '—'}</td>
+                        <td className="py-2">
+                          <span
+                            className={`border px-2 py-0.5 text-xs ${
+                              row.submitted
+                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                                : 'border-amber-200 bg-amber-50 text-amber-700'
+                            }`}
+                          >
+                            {row.submitted ? 'Submitted' : 'Pending'}
+                          </span>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="mt-3 text-xs text-slate-500">
+                Overdue assigned tasks: {data.bossOverview.overdueAssignedCount ?? 0}
               </p>
             </article>
           </div>
