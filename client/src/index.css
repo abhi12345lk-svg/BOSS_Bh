@@ -383,3 +383,105 @@ body.ins-scroll-lock {
     backdrop-filter: none;
   }
 }
+
+.ins-schedule-calendar {
+  border-radius: 0.75rem;
+}
+
+.ins-schedule-day-pad {
+  aspect-ratio: 1;
+}
+
+.ins-schedule-day {
+  position: relative;
+  display: flex;
+  aspect-ratio: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  border-radius: 0.65rem;
+  border: 1px solid transparent;
+  font-size: 0.8125rem;
+  font-weight: 500;
+  color: #334155;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.ins-schedule-day:hover {
+  background: #f8fafc;
+  border-color: #e2e8f0;
+}
+
+.ins-schedule-day-today {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.ins-schedule-day-selected {
+  border-color: #0f172a;
+  background: #0f172a;
+  color: #fff;
+}
+
+.ins-schedule-day-selected .ins-schedule-day-dot {
+  background: #fff;
+}
+
+.ins-schedule-day-dot {
+  position: absolute;
+  bottom: 0.35rem;
+  height: 0.35rem;
+  width: 0.35rem;
+  border-radius: 9999px;
+  background: #2563eb;
+}
+
+.ins-schedule-timeline-wrap {
+  max-height: 28rem;
+  border: 1px solid #e2e8f0;
+  border-radius: 0.75rem;
+  background: #fff;
+}
+
+.ins-schedule-timeline {
+  position: relative;
+  margin-left: 3.25rem;
+  margin-right: 0.75rem;
+}
+
+.ins-schedule-hour-row {
+  position: absolute;
+  left: 0;
+  right: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 0.5rem;
+}
+
+.ins-schedule-hour-label {
+  position: absolute;
+  left: -3.1rem;
+  width: 2.5rem;
+  text-align: right;
+  font-size: 0.65rem;
+  color: #94a3b8;
+}
+
+.ins-schedule-hour-line {
+  display: block;
+  width: 100%;
+  border-top: 1px dashed #e2e8f0;
+  margin-top: 0.35rem;
+}
+
+.ins-schedule-event-block {
+  position: absolute;
+  left: 0;
+  right: 0.25rem;
+  z-index: 2;
+  overflow: hidden;
+  border-radius: 0.5rem;
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+}

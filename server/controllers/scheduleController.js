@@ -44,30 +44,92 @@ const createEventReminder = async ({ event, reminderPreset, customRemindAt }) =>
   });
 };
 
+const buildViewFilter = async (req, view) => {
+  const filter = {};
+
+  if (view === 'other') {
+    const otherUser = await getOtherUser(req.user);
+    if (!otherUser) {
+      return { empty: true };
+    }
+    filter.userId = otherUser._id;
+    filter.isPrivate = false;
+  } else {
+    filter.userId = req.user._id;
+  }
+
+  return { filter };
+};
+
 const listSchedule = async (req, res) => {
   try {
+    const view = String(req.query.view || 'own').toLowerCase();
+    const monthKey = String(req.query.month || '');
+
+    if (monthKey) {
+      if (!/^\d{4}-\d{2}$/.test(monthKey)) {
+        return res.status(400).json({ message: 'month must be YYYY-MM' });
+      }
+
+      const viewResult = await buildViewFilter(req, view);
+      if (viewResult.empty) {
+        return res.json({ month: monthKey, view, busyDates: [], events: [] });
+      }
+
+      const [year, monthNum] = monthKey.split('-').map((part) => Number(part));
+      const nextMonthStartKey =
+        monthNum === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`;
+      const monthStart = getIstDayBounds(`${monthKey}-01`).start;
+      const monthEnd = new Date(getIstDayBounds(nextMonthStartKey).start.getTime() - 1);
+
+      const filter = {
+        ...viewResult.filter,
+        startAt: { $lte: monthEnd },
+        endAt: { $gte: monthStart },
+      };
+
+      const events = await ScheduleEvent.find(filter).select('startAt endAt').sort({ startAt: 1 });
+      const busyDates = [
+        ...new Set(
+          events.flatMap((event) => {
+            const keys = new Set();
+            let cursor = getIstDayBounds(event.startAt).start;
+            const last = new Date(event.endAt);
+            let guard = 0;
+            while (cursor <= last && guard < 62) {
+              keys.add(getIstDateKey(cursor));
+              cursor = new Date(cursor.getTime() + 24 * 60 * 60 * 1000);
+              guard += 1;
+            }
+            return [...keys];
+          })
+        ),
+      ].sort();
+
+      return res.json({
+        month: monthKey,
+        view: view === 'other' ? 'other' : 'own',
+        busyDates,
+        events: [],
+      });
+    }
+
     const dateKey = req.query.date || getIstDateKey();
     if (!isIstDateKey(dateKey)) {
       return res.status(400).json({ message: 'date must be YYYY-MM-DD' });
     }
 
-    const view = String(req.query.view || 'own').toLowerCase();
     const { start, end } = getIstDayBounds(dateKey);
+    const viewResult = await buildViewFilter(req, view);
+    if (viewResult.empty) {
+      return res.json({ date: dateKey, view, events: [] });
+    }
+
     const filter = {
+      ...viewResult.filter,
       startAt: { $lte: end },
       endAt: { $gte: start },
     };
-
-    if (view === 'other') {
-      const otherUser = await getOtherUser(req.user);
-      if (!otherUser) {
-        return res.json({ date: dateKey, view, events: [] });
-      }
-      filter.userId = otherUser._id;
-      filter.isPrivate = false;
-    } else {
-      filter.userId = req.user._id;
-    }
 
     const events = await populateEvent(ScheduleEvent.find(filter).sort({ startAt: 1 }));
     return res.json({
