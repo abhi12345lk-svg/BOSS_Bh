@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Users } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { uploadsBaseUrl } from '../utils/taskUi';
 
@@ -66,6 +67,20 @@ const SettingsPage = () => {
     load();
   }, []);
 
+  useLiveSync(() => {
+    if (!isBoss) return;
+    api
+      .get('/settings/users')
+      .then((usersRes) => {
+        const list = usersRes.data.users || [];
+        setBhSummary({
+          active: list.filter((item) => item.isActive).length,
+          total: list.length,
+        });
+      })
+      .catch(() => {});
+  });
+
   const saveProfile = async (event) => {
     event.preventDefault();
     setSavingProfile(true);
@@ -122,6 +137,7 @@ const SettingsPage = () => {
       applyUser(data.user);
       setLogoFile(null);
       setRemoveLogo(false);
+      emitSync();
       toast.success('Company settings updated');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update company settings');

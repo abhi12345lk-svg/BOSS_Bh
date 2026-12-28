@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Pencil, Trash2, X } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
 import { roleLabel, userIdOf } from '../utils/taskUi';
@@ -26,16 +27,22 @@ const emptyForm = {
 
 const notificationCategory = (type = '') => {
   if (type.startsWith('DAILY_REPORT') || type === 'REPORT_COMMENT') return 'daily';
-  if (type === 'REMINDER' || type === 'MEETING_REMINDER' || type === 'SCHEDULE_REMINDER') return 'reminder';
+  if (type === 'REMINDER' || type === 'MEETING_REMINDER' || type === 'SCHEDULE_REMINDER' || type === 'SCHEDULE_UPDATED') {
+    return 'reminder';
+  }
   return 'task';
 };
 
-const notificationCategoryLabel = (type = '') =>
-  ({
-    daily: 'Daily summary',
-    reminder: 'Reminder',
-    task: 'Task',
-  }[notificationCategory(type)] || 'Alert');
+const notificationCategoryLabel = (type = '') => {
+  if (type === 'SCHEDULE_UPDATED') return 'Schedule';
+  return (
+    {
+      daily: 'Daily summary',
+      reminder: 'Reminder',
+      task: 'Task',
+    }[notificationCategory(type)] || 'Alert'
+  );
+};
 
 const defaultFutureLocal = () => {
   const date = new Date(Date.now() + 60 * 60 * 1000);
@@ -149,6 +156,16 @@ const RemindersPage = () => {
 
     load();
   }, [isBoss]);
+
+  useLiveSync(() => {
+    loadCore().catch(() => {});
+    if (isBoss) {
+      api
+        .get('/users')
+        .then((res) => setUsers(res.data.users || []))
+        .catch(() => {});
+    }
+  });
 
   const openCreateModal = async () => {
     setEditingReminder(null);
@@ -264,6 +281,7 @@ const RemindersPage = () => {
       }
       setModalOpen(false);
       setEditingReminder(null);
+      emitSync();
       await loadCore();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to save reminder');
@@ -277,6 +295,7 @@ const RemindersPage = () => {
     try {
       await api.delete(`/reminders/${reminder._id}`);
       toast.success('Reminder deleted');
+      emitSync();
       await loadCore();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to delete reminder');
@@ -289,7 +308,7 @@ const RemindersPage = () => {
       setNotifications((current) =>
         current.map((item) => (item._id === id ? { ...item, isRead: true } : item))
       );
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      emitSync();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to mark notification as read');
     }
@@ -300,7 +319,7 @@ const RemindersPage = () => {
     try {
       await api.patch('/notifications/read-all');
       setNotifications((current) => current.map((item) => ({ ...item, isRead: true })));
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      emitSync();
       toast.success('All notifications marked as read');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to mark notifications as read');

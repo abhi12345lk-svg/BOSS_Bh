@@ -3,6 +3,7 @@ import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { UserPlus, X } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 
 const emptyBhForm = {
@@ -23,15 +24,17 @@ const BusinessHeadsPage = () => {
   const [form, setForm] = useState(emptyBhForm);
   const [creating, setCreating] = useState(false);
 
-  const loadUsers = async () => {
+  const loadUsers = async ({ silent = false } = {}) => {
     try {
       const { data } = await api.get('/settings/users');
       setUsers(data.users || []);
       setTodayKey(data.todayKey || '');
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to load Business Head accounts');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Unable to load Business Head accounts');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -39,6 +42,11 @@ const BusinessHeadsPage = () => {
     if (!isBoss) return;
     loadUsers();
   }, [isBoss]);
+
+  useLiveSync(() => {
+    if (!isBoss) return;
+    loadUsers({ silent: true });
+  });
 
   useEffect(() => {
     if (isBoss && searchParams.get('add') === '1') {
@@ -78,7 +86,8 @@ const BusinessHeadsPage = () => {
       toast.success('Business Head account created');
       setForm(emptyBhForm);
       setAddOpen(false);
-      await loadUsers();
+      emitSync();
+      await loadUsers({ silent: true });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to create Business Head account');
     } finally {
@@ -100,6 +109,7 @@ const BusinessHeadsPage = () => {
       setUsers((current) =>
         current.map((row) => (row.id === item.id ? { ...row, isActive: data.user.isActive } : row))
       );
+      emitSync();
       toast.success(data.user.isActive ? 'Account activated' : 'Account deactivated');
     } catch (error) {
       toast.error(error.response?.data?.message || `Unable to ${actionLabel.toLowerCase()} account`);

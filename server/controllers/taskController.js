@@ -463,6 +463,9 @@ const updateTask = async (req, res) => {
     }
 
     const { title, description, assignedTo, priority, startAt, dueAt, completionNotes } = req.body;
+    const prevDueMs = task.dueAt ? new Date(task.dueAt).getTime() : null;
+    const prevPriority = task.priority;
+    let reassigned = false;
 
     if (title !== undefined) {
       if (!String(title).trim()) {
@@ -509,6 +512,7 @@ const updateTask = async (req, res) => {
       }
 
       if (previousAssignee !== String(task.assignedTo)) {
+        reassigned = true;
         await logActivity({
           userId: req.user._id,
           action: 'TASK_REASSIGNED',
@@ -527,6 +531,17 @@ const updateTask = async (req, res) => {
     }
 
     await task.save();
+
+    const nextDueMs = task.dueAt ? new Date(task.dueAt).getTime() : null;
+    const scheduleOrPriorityChanged = prevDueMs !== nextDueMs || prevPriority !== task.priority;
+    if (!reassigned && scheduleOrPriorityChanged && !idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Task updated',
+        message: `${req.user.name} updated deadline or priority on "${task.title}"`,
+        type: 'TASK_UPDATED',
+      });
+    }
 
     await logActivity({
       userId: req.user._id,
@@ -970,6 +985,22 @@ const addAttachments = async (req, res) => {
       entityType: 'Task',
       entityId: task._id,
     });
+
+    const recipientIds = [task.assignedBy, task.assignedTo]
+      .map((value) => String(value))
+      .filter((value, index, list) => list.indexOf(value) === index)
+      .filter((value) => value !== String(req.user._id));
+
+    await Promise.all(
+      recipientIds.map((userId) =>
+        createNotification({
+          userId,
+          title: 'New task attachment',
+          message: `${req.user.name} uploaded ${files.length === 1 ? 'a file' : `${files.length} files`} on: ${task.title}`,
+          type: 'TASK_ATTACHMENT',
+        })
+      )
+    );
 
     const detail = await loadTaskDetail(task._id);
     return res.status(201).json(detail);

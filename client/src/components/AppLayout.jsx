@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import api from '../api/axios';
+import { useLiveSync } from '../hooks/useLiveSync';
 import BrandMark from './BrandMark';
 import MobileBottomNav from './MobileBottomNav';
 import { useAuth } from '../context/AuthContext';
@@ -78,14 +79,19 @@ const AppLayout = () => {
     };
 
     loadUnread();
-    const timer = setInterval(loadUnread, 30000);
     window.addEventListener('workdesk:notifications', loadUnread);
     return () => {
       cancelled = true;
-      clearInterval(timer);
       window.removeEventListener('workdesk:notifications', loadUnread);
     };
   }, [location.pathname]);
+
+  useLiveSync(() => {
+    api
+      .get('/notifications/unread-count')
+      .then(({ data }) => setUnreadCount(data.count || 0))
+      .catch(() => {});
+  }, 25000);
 
   useEffect(() => {
     document.body.classList.toggle('ins-scroll-lock', sidebarOpen);

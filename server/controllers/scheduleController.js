@@ -2,6 +2,7 @@ const ScheduleEvent = require('../models/ScheduleEvent');
 const Reminder = require('../models/Reminder');
 const User = require('../models/User');
 const { logActivity } = require('../utils/activityLogger');
+const { createNotification } = require('../utils/notifyHelper');
 const { getIstDateKey, getIstDayBounds, isIstDateKey } = require('../utils/dateRange');
 const { idsEqual, parseDate, resolveReminderAt } = require('../utils/taskHelpers');
 
@@ -278,6 +279,15 @@ const updateScheduleEvent = async (req, res) => {
       entityId: event._id,
     });
 
+    if (!idsEqual(event.userId, req.user._id)) {
+      await createNotification({
+        userId: event.userId,
+        title: 'Shared schedule updated',
+        message: `${req.user.name} updated "${event.title}"`,
+        type: 'SCHEDULE_UPDATED',
+      });
+    }
+
     const populated = await populateEvent(ScheduleEvent.findById(event._id));
     return res.json({ event: serializeEvent(populated) });
   } catch (error) {
@@ -299,6 +309,8 @@ const deleteScheduleEvent = async (req, res) => {
     }
 
     await Reminder.deleteMany({ eventId: event._id });
+    const eventOwnerId = event.userId;
+    const eventTitle = event.title;
     await event.deleteOne();
 
     await logActivity({
@@ -307,6 +319,15 @@ const deleteScheduleEvent = async (req, res) => {
       entityType: 'ScheduleEvent',
       entityId: event._id,
     });
+
+    if (!idsEqual(eventOwnerId, req.user._id)) {
+      await createNotification({
+        userId: eventOwnerId,
+        title: 'Shared schedule removed',
+        message: `${req.user.name} removed "${eventTitle}"`,
+        type: 'SCHEDULE_UPDATED',
+      });
+    }
 
     return res.json({ message: 'Schedule item deleted' });
   } catch (error) {

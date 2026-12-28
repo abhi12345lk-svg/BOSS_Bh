@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, toISTDateKey } from '../utils/dateUtils';
 import { userIdOf } from '../utils/taskUi';
@@ -20,22 +21,26 @@ const DashboardDailySummary = ({ onSaved }) => {
   const [report, setReport] = useState(null);
   const [saving, setSaving] = useState(false);
   const [loading, setLoading] = useState(true);
+  const dirtyRef = useRef(false);
 
-  const loadToday = async () => {
+  const loadToday = async ({ preserveDraft = false } = {}) => {
     const { data } = await api.get('/reports', { params: { date: todayKey, userId: userIdOf(user) } });
     const found = (data.reports || [])[0] || null;
     setReport(found);
-    setForm(
-      found
-        ? {
-            completedWork: found.completedWork || '',
-            pendingWork: found.pendingWork || '',
-            blockers: found.blockers || '',
-            tomorrowPlan: found.tomorrowPlan || '',
-            additionalNotes: found.additionalNotes || '',
-          }
-        : emptyForm
-    );
+    if (!preserveDraft || !dirtyRef.current) {
+      setForm(
+        found
+          ? {
+              completedWork: found.completedWork || '',
+              pendingWork: found.pendingWork || '',
+              blockers: found.blockers || '',
+              tomorrowPlan: found.tomorrowPlan || '',
+              additionalNotes: found.additionalNotes || '',
+            }
+          : emptyForm
+      );
+      dirtyRef.current = false;
+    }
   };
 
   useEffect(() => {
@@ -51,7 +56,12 @@ const DashboardDailySummary = ({ onSaved }) => {
     load();
   }, []);
 
+  useLiveSync(() => {
+    loadToday({ preserveDraft: true }).catch(() => {});
+  });
+
   const updateField = (field) => (event) => {
+    dirtyRef.current = true;
     setForm((current) => ({ ...current, [field]: event.target.value }));
   };
 
@@ -67,7 +77,9 @@ const DashboardDailySummary = ({ onSaved }) => {
     try {
       await api.post('/reports', { reportDate: todayKey, ...form });
       toast.success(report ? 'Summary updated' : 'Summary submitted');
+      dirtyRef.current = false;
       await loadToday();
+      emitSync();
       onSaved?.();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to save summary');

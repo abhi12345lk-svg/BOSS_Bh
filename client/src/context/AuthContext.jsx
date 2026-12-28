@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import api from '../api/axios';
+import { useLiveSync } from '../hooks/useLiveSync';
 
 const AuthContext = createContext(null);
 
@@ -51,6 +52,17 @@ export const AuthProvider = ({ children }) => {
 
     restore();
   }, [token]);
+
+  useLiveSync(async () => {
+    if (!token) return;
+    try {
+      const { data } = await api.get('/auth/me');
+      setUser(data.user);
+      localStorage.setItem('workdesk_user', JSON.stringify(data.user));
+    } catch {
+      // Interceptor handles 401 / deactivated account logout.
+    }
+  }, 60000);
 
   const login = async (email, password) => {
     const { data } = await api.post('/auth/login', { email, password });

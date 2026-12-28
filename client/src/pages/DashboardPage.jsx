@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { UserPlus, X } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import DashboardDailySummary from '../components/DashboardDailySummary';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, formatISTTime, toISTDateKey } from '../utils/dateUtils';
@@ -25,20 +26,23 @@ const DashboardPage = () => {
   const [feedbackDraft, setFeedbackDraft] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
 
-  const loadDashboard = async () => {
+  const loadDashboard = async ({ silent = false } = {}) => {
     try {
       const response = await api.get('/dashboard');
       setData(response.data);
-      if (selectedReportRow?.user?.id) {
+      setSelectedReportRow((current) => {
+        if (!current?.user?.id) return current;
         const refreshedRow = (response.data.bossOverview?.employeeDaily || []).find(
-          (row) => String(row.user?.id) === String(selectedReportRow.user.id)
+          (row) => String(row.user?.id) === String(current.user.id)
         );
-        if (refreshedRow) setSelectedReportRow(refreshedRow);
-      }
+        return refreshedRow || current;
+      });
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to load dashboard');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Unable to load dashboard');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -46,12 +50,16 @@ const DashboardPage = () => {
     loadDashboard();
   }, []);
 
+  useLiveSync(() => {
+    loadDashboard({ silent: true });
+  });
+
   const handleRequestAction = async (taskId, action) => {
     try {
       await api.patch(`/tasks/${taskId}/request-action`, { action });
       toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
-      window.dispatchEvent(new Event('workdesk:notifications'));
-      await loadDashboard();
+      emitSync();
+      await loadDashboard({ silent: true });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update request');
     }
@@ -68,7 +76,8 @@ const DashboardPage = () => {
       await api.post(`/reports/${reportId}/comment`, { comment });
       setFeedbackDraft('');
       toast.success('Feedback sent to Business Head');
-      await loadDashboard();
+      emitSync();
+      await loadDashboard({ silent: true });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to send feedback');
     } finally {

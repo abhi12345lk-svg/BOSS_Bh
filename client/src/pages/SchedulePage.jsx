@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CalendarPlus, Lock, Pencil, Trash2 } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import ScheduleEventForm from '../components/ScheduleEventForm';
 import ScheduleEventModal from '../components/ScheduleEventModal';
 import ScheduleMonthCalendar from '../components/ScheduleMonthCalendar';
@@ -114,8 +115,8 @@ const SchedulePage = () => {
     }
   };
 
-  const loadDayEvents = async () => {
-    setLoading(true);
+  const loadDayEvents = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get('/schedule', { params: { date, view } });
       const loaded = data.events || [];
@@ -126,14 +127,16 @@ const SchedulePage = () => {
           : loaded[0]?._id || null
       );
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to load schedule');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Unable to load schedule');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
-  const refreshAll = async () => {
-    await Promise.all([loadMonthMarkers(), loadDayEvents()]);
+  const refreshAll = async ({ silent = false } = {}) => {
+    await Promise.all([loadMonthMarkers(), loadDayEvents({ silent })]);
   };
 
   useEffect(() => {
@@ -143,6 +146,10 @@ const SchedulePage = () => {
   useEffect(() => {
     loadDayEvents();
   }, [date, view]);
+
+  useLiveSync(() => {
+    refreshAll({ silent: true });
+  });
 
   const canManage = (event) => {
     if (userIdOf(event.userId) === userIdOf(user)) return true;
@@ -162,7 +169,8 @@ const SchedulePage = () => {
       await api.delete(`/schedule/${event._id}`);
       toast.success('Schedule item deleted');
       setSelectedEventId(null);
-      await refreshAll();
+      emitSync();
+      await refreshAll({ silent: true });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to delete schedule item');
     }
@@ -352,7 +360,8 @@ const SchedulePage = () => {
                   canTogglePrivate={canTogglePrivateForForm}
                   onSaved={async () => {
                     closeDesktopForm();
-                    await refreshAll();
+                    emitSync();
+                    await refreshAll({ silent: true });
                   }}
                   onCancel={closeDesktopForm}
                 />
@@ -512,7 +521,8 @@ const SchedulePage = () => {
         onSaved={async () => {
           setModalOpen(false);
           setEditing(null);
-          await refreshAll();
+          emitSync();
+          await refreshAll({ silent: true });
         }}
       />
     </div>

@@ -11,6 +11,8 @@ const TASK_NOTIFICATION_TYPES = new Set([
   'TASK_REQUEST',
   'TASK_CANCELLED',
   'TASK_COMMENT',
+  'TASK_ATTACHMENT',
+  'TASK_UPDATED',
   'TASK_OVERDUE',
   'TASK_SCHEDULED_ACTIVE',
 ]);
@@ -24,6 +26,7 @@ const REPORT_NOTIFICATION_TYPES = new Set([
 const MEETING_NOTIFICATION_TYPES = new Set([
   'MEETING_REMINDER',
   'SCHEDULE_REMINDER',
+  'SCHEDULE_UPDATED',
 ]);
 
 const isAllowedByPrefs = (prefs = {}, type = '') => {

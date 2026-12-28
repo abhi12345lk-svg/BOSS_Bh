@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
@@ -75,7 +76,7 @@ const TasksPage = () => {
     return params;
   }, [activeTab, priorityFilter, assigneeFilter, isBoss, search]);
 
-  useEffect(() => {
+  const loadBhUsers = () => {
     if (!isBoss) return;
     api
       .get('/users')
@@ -83,17 +84,23 @@ const TasksPage = () => {
         setBhUsers((data.users || []).filter((item) => item.role === 'BUSINESS_HEAD'));
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadBhUsers();
   }, [isBoss]);
 
-  const loadTasks = async () => {
-    setLoading(true);
+  const loadTasks = async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
     try {
       const { data } = await api.get('/tasks', { params: query });
       setTasks(data.tasks || []);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to load tasks');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Unable to load tasks');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -107,9 +114,14 @@ const TasksPage = () => {
     loadTasks();
   }, [query]);
 
+  useLiveSync(() => {
+    loadTasks({ silent: true });
+    loadBhUsers();
+  });
+
   const refresh = async () => {
-    window.dispatchEvent(new Event('workdesk:notifications'));
-    await loadTasks();
+    emitSync();
+    await loadTasks({ silent: true });
   };
 
   const openStatusPrompt = (task, status) => {

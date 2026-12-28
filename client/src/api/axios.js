@@ -21,7 +21,11 @@ api.interceptors.response.use(
     const requestUrl = error.config?.url || '';
     const isAuthAttempt = requestUrl.includes('/auth/login') || requestUrl.includes('/auth/forgot-password');
 
-    if (error.response?.status === 401 && !isAuthAttempt) {
+    const status = error.response?.status;
+    const message = String(error.response?.data?.message || '').toLowerCase();
+    const isDeactivated = status === 403 && message.includes('inactive');
+
+    if ((status === 401 || isDeactivated) && !isAuthAttempt) {
       localStorage.removeItem('workdesk_token');
       localStorage.removeItem('workdesk_user');
       if (window.location.pathname !== '/login') {

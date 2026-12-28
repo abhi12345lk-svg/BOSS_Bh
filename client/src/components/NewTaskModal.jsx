@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { isoToIstLocal, istLocalToIso } from '../utils/dateUtils';
 import { roleLabel, userIdOf } from '../utils/taskUi';
@@ -176,7 +177,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null }) => {
               : 'Task created'
             : 'Task saved'
       );
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      emitSync();
       onCreated?.();
       onClose();
     } catch (error) {

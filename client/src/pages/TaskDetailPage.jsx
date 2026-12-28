@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Download, Paperclip, Pencil } from 'lucide-react';
 import api from '../api/axios';
+import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
@@ -40,21 +41,27 @@ const TaskDetailPage = () => {
     setHistory(data.history || []);
   };
 
-  const loadTask = async () => {
+  const loadTask = async ({ silent = false } = {}) => {
     try {
       const { data } = await api.get(`/tasks/${id}`);
       applyDetail(data);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to load task');
-      navigate('/tasks');
+      if (!silent) {
+        toast.error(error.response?.data?.message || 'Unable to load task');
+        navigate('/tasks');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadTask();
   }, [id]);
+
+  useLiveSync(() => {
+    loadTask({ silent: true });
+  });
 
   const currentUserId = userIdOf(user);
   const isSelfPersonal =
@@ -76,8 +83,8 @@ const TaskDetailPage = () => {
     setStatusSubmitting(true);
     try {
       await api.patch(`/tasks/${id}/status`, payload);
-      await loadTask();
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      await loadTask({ silent: true });
+      emitSync();
       setStatusModal({ open: false, status: '' });
       toast.success('Task updated');
     } catch (error) {
@@ -103,7 +110,8 @@ const TaskDetailPage = () => {
   const handleRevisedDue = async (action) => {
     try {
       await api.patch(`/tasks/${id}/revised-due`, { action, adminFeedback });
-      await loadTask();
+      await loadTask({ silent: true });
+      emitSync();
       setAdminFeedback('');
       toast.success(action === 'APPROVE' ? 'Revised deadline approved' : 'Revised deadline rejected');
     } catch (error) {
@@ -115,8 +123,8 @@ const TaskDetailPage = () => {
     if (!window.confirm(`Cancel "${task.title}"?`)) return;
     try {
       await api.patch(`/tasks/${id}/cancel`);
-      await loadTask();
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      await loadTask({ silent: true });
+      emitSync();
       toast.success('Task cancelled');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to cancel task');
@@ -126,8 +134,8 @@ const TaskDetailPage = () => {
   const handleRequestAction = async (action) => {
     try {
       await api.patch(`/tasks/${id}/request-action`, { action });
-      await loadTask();
-      window.dispatchEvent(new Event('workdesk:notifications'));
+      await loadTask({ silent: true });
+      emitSync();
       toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update request');
@@ -146,6 +154,7 @@ const TaskDetailPage = () => {
     try {
       const { data } = await api.post(`/tasks/${id}/attachments`, formData);
       applyDetail(data);
+      emitSync();
       toast.success('Files uploaded');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to upload files');
@@ -160,6 +169,7 @@ const TaskDetailPage = () => {
     try {
       const { data } = await api.post(`/tasks/${id}/comments`, { comment });
       applyDetail(data);
+      emitSync();
       setComment('');
       toast.success('Comment added');
     } catch (error) {
@@ -477,7 +487,10 @@ const TaskDetailPage = () => {
         open={editOpen}
         editTask={task}
         onClose={() => setEditOpen(false)}
-        onCreated={loadTask}
+        onCreated={() => {
+          emitSync();
+          loadTask({ silent: true });
+        }}
       />
     </div>
   );
