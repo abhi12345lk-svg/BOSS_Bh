@@ -1,0 +1,178 @@
+const DailyReport = require('../models/DailyReport');
+const User = require('../models/User');
+const { logActivity } = require('../utils/activityLogger');
+const { createNotification } = require('../utils/notifyHelper');
+const { getIstDateKey, isIstDateKey } = require('../utils/dateRange');
+
+const populateReport = (query) =>
+  query.populate('userId', 'name email role').populate('bossComments.userId', 'name email role');
+
+const serializeReport = (report) => {
+  const plain = typeof report.toObject === 'function' ? report.toObject() : { ...report };
+  return { ...plain, id: plain._id };
+};
+
+const getSubmissionStatus = async (todayKey) => {
+  const [boss, businessHead] = await Promise.all([
+    User.findOne({ role: 'BOSS', isActive: true }),
+    User.findOne({ role: 'BUSINESS_HEAD', isActive: true }),
+  ]);
+
+  const [bossReport, bhReport] = await Promise.all([
+    boss ? DailyReport.findOne({ userId: boss._id, reportDate: todayKey }) : null,
+    businessHead ? DailyReport.findOne({ userId: businessHead._id, reportDate: todayKey }) : null,
+  ]);
+
+  return {
+    reportDate: todayKey,
+    bossSubmitted: Boolean(bossReport),
+    businessHeadSubmitted: Boolean(bhReport),
+  };
+};
+
+const upsertTodayReport = async (req, res) => {
+  try {
+    const todayKey = getIstDateKey();
+    const reportDate = req.body.reportDate || todayKey;
+
+    if (!isIstDateKey(reportDate)) {
+      return res.status(400).json({ message: 'reportDate must be YYYY-MM-DD' });
+    }
+
+    if (reportDate !== todayKey) {
+      return res.status(400).json({ message: 'Only today\'s IST report can be created or edited' });
+    }
+
+    const payload = {
+      completedWork: req.body.completedWork || '',
+      pendingWork: req.body.pendingWork || '',
+      blockers: req.body.blockers || '',
+      tomorrowPlan: req.body.tomorrowPlan || '',
+      additionalNotes: req.body.additionalNotes || '',
+    };
+
+    let report = await DailyReport.findOne({ userId: req.user._id, reportDate });
+    const isUpdate = Boolean(report);
+
+    if (report) {
+      Object.assign(report, payload);
+      await report.save();
+    } else {
+      report = await DailyReport.create({
+        userId: req.user._id,
+        reportDate,
+        ...payload,
+      });
+    }
+
+    await logActivity({
+      userId: req.user._id,
+      action: isUpdate ? 'REPORT_UPDATED' : 'REPORT_SUBMITTED',
+      entityType: 'DailyReport',
+      entityId: report._id,
+    });
+
+    if (!isUpdate && req.user.role === 'BUSINESS_HEAD') {
+      const boss = await User.findOne({ role: 'BOSS', isActive: true });
+      if (boss) {
+        await createNotification({
+          userId: boss._id,
+          title: 'Daily report submitted',
+          message: `${req.user.name} submitted today's daily report`,
+          type: 'DAILY_REPORT',
+        });
+      }
+    }
+
+    const populated = await populateReport(DailyReport.findById(report._id));
+    return res.status(isUpdate ? 200 : 201).json({ report: serializeReport(populated) });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ message: 'A report already exists for this date' });
+    }
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to save daily report' });
+  }
+};
+
+const listReports = async (req, res) => {
+  try {
+    const todayKey = getIstDateKey();
+    const filter = {};
+
+    if (req.query.date) {
+      if (!isIstDateKey(req.query.date)) {
+        return res.status(400).json({ message: 'date must be YYYY-MM-DD' });
+      }
+      filter.reportDate = req.query.date;
+    }
+
+    if (req.user.role !== 'BOSS') {
+      filter.userId = req.user._id;
+    } else if (req.query.userId) {
+      filter.userId = req.query.userId;
+    }
+
+    const reports = await populateReport(DailyReport.find(filter).sort({ reportDate: -1, updatedAt: -1 }));
+    const submissionStatus = await getSubmissionStatus(todayKey);
+
+    return res.json({
+      reports: reports.map(serializeReport),
+      submissionStatus,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to load reports' });
+  }
+};
+
+const addBossComment = async (req, res) => {
+  try {
+    const report = await DailyReport.findById(req.params.id);
+
+    if (!report) {
+      return res.status(404).json({ message: 'Report not found' });
+    }
+
+    const comment = String(req.body.comment || '').trim();
+    if (!comment) {
+      return res.status(400).json({ message: 'Comment is required' });
+    }
+
+    report.bossComments.push({
+      userId: req.user._id,
+      comment,
+      createdAt: new Date(),
+    });
+    await report.save();
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'REPORT_COMMENT_ADDED',
+      entityType: 'DailyReport',
+      entityId: report._id,
+    });
+
+    const businessHead = await User.findOne({ role: 'BUSINESS_HEAD', isActive: true });
+    if (businessHead && String(report.userId) === String(businessHead._id)) {
+      await createNotification({
+        userId: businessHead._id,
+        title: 'Boss commented on your report',
+        message: comment,
+        type: 'REPORT_COMMENT',
+      });
+    }
+
+    const populated = await populateReport(DailyReport.findById(report._id));
+    return res.status(201).json({ report: serializeReport(populated) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to add report comment' });
+  }
+};
+
+module.exports = {
+  upsertTodayReport,
+  listReports,
+  addBossComment,
+};

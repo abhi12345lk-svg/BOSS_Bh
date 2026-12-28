@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Builds
+dist/
+build/
+client/dist/
+
+# Environment secrets
+.env
+.env.local
+.env.*.local
+client/.env
+server/.env
+
+# Logs and caches
+*.log
+coverage/
+.DS_Store
+Thumbs.db
+
+# Uploaded files (keep folder)
+server/uploads/*
+!server/uploads/.gitkeep

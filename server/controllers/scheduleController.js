@@ -1,0 +1,223 @@
+const ScheduleEvent = require('../models/ScheduleEvent');
+const Reminder = require('../models/Reminder');
+const User = require('../models/User');
+const { logActivity } = require('../utils/activityLogger');
+const { getIstDateKey, getIstDayBounds, isIstDateKey } = require('../utils/dateRange');
+const { idsEqual, parseDate, resolveReminderAt } = require('../utils/taskHelpers');
+
+const EVENT_TYPES = ['TASK', 'MEETING', 'CALL', 'FOLLOW_UP', 'PERSONAL'];
+
+const populateEvent = (query) => query.populate('userId', 'name email role');
+
+const serializeEvent = (event) => {
+  const plain = typeof event.toObject === 'function' ? event.toObject() : { ...event };
+  return { ...plain, id: plain._id };
+};
+
+const getOtherUser = async (currentUser) =>
+  User.findOne({
+    role: currentUser.role === 'BOSS' ? 'BUSINESS_HEAD' : 'BOSS',
+    isActive: true,
+  });
+
+const canManageEvent = (user, event) => {
+  if (idsEqual(event.userId, user._id)) return true;
+  return user.role === 'BOSS' && event.isPrivate === false;
+};
+
+const createEventReminder = async ({ event, reminderPreset, customRemindAt }) => {
+  const remindAt = resolveReminderAt({
+    reminderPreset,
+    customRemindAt,
+    dueAt: event.startAt,
+    startAt: event.startAt,
+  });
+
+  if (!remindAt) return null;
+
+  return Reminder.create({
+    userId: event.userId,
+    eventId: event._id,
+    title: `Reminder: ${event.title}`,
+    remindAt,
+    isSent: false,
+  });
+};
+
+const listSchedule = async (req, res) => {
+  try {
+    const dateKey = req.query.date || getIstDateKey();
+    if (!isIstDateKey(dateKey)) {
+      return res.status(400).json({ message: 'date must be YYYY-MM-DD' });
+    }
+
+    const view = String(req.query.view || 'own').toLowerCase();
+    const { start, end } = getIstDayBounds(dateKey);
+    const filter = {
+      startAt: { $lte: end },
+      endAt: { $gte: start },
+    };
+
+    if (view === 'other') {
+      const otherUser = await getOtherUser(req.user);
+      if (!otherUser) {
+        return res.json({ date: dateKey, view, events: [] });
+      }
+      filter.userId = otherUser._id;
+      filter.isPrivate = false;
+    } else {
+      filter.userId = req.user._id;
+    }
+
+    const events = await populateEvent(ScheduleEvent.find(filter).sort({ startAt: 1 }));
+    return res.json({
+      date: dateKey,
+      view: view === 'other' ? 'other' : 'own',
+      events: events.map(serializeEvent),
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to load schedule' });
+  }
+};
+
+const createScheduleEvent = async (req, res) => {
+  try {
+    const { title, description, eventType, startAt, endAt, location, isPrivate, reminderPreset, customRemindAt } =
+      req.body;
+
+    if (!title || !String(title).trim()) {
+      return res.status(400).json({ message: 'Title is required' });
+    }
+
+    if (!EVENT_TYPES.includes(eventType)) {
+      return res.status(400).json({ message: 'Invalid event type' });
+    }
+
+    const start = parseDate(startAt);
+    const end = parseDate(endAt);
+    if (!start || !end) {
+      return res.status(400).json({ message: 'Start and end times are required' });
+    }
+    if (end <= start) {
+      return res.status(400).json({ message: 'End time must be after start time' });
+    }
+
+    const event = await ScheduleEvent.create({
+      userId: req.user._id,
+      title: String(title).trim(),
+      description: description || '',
+      eventType,
+      startAt: start,
+      endAt: end,
+      location: location || '',
+      isPrivate: Boolean(isPrivate),
+    });
+
+    await createEventReminder({ event, reminderPreset, customRemindAt });
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'SCHEDULE_CREATED',
+      entityType: 'ScheduleEvent',
+      entityId: event._id,
+    });
+
+    const populated = await populateEvent(ScheduleEvent.findById(event._id));
+    return res.status(201).json({ event: serializeEvent(populated) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to create schedule item' });
+  }
+};
+
+const updateScheduleEvent = async (req, res) => {
+  try {
+    const event = await ScheduleEvent.findById(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: 'Schedule item not found' });
+    }
+
+    if (!canManageEvent(req.user, event)) {
+      return res.status(403).json({ message: 'You do not have permission to edit this schedule item' });
+    }
+
+    const { title, description, eventType, startAt, endAt, location, isPrivate } = req.body;
+
+    if (title !== undefined) {
+      if (!String(title).trim()) {
+        return res.status(400).json({ message: 'Title is required' });
+      }
+      event.title = String(title).trim();
+    }
+    if (description !== undefined) event.description = description;
+    if (eventType !== undefined) {
+      if (!EVENT_TYPES.includes(eventType)) {
+        return res.status(400).json({ message: 'Invalid event type' });
+      }
+      event.eventType = eventType;
+    }
+    if (startAt !== undefined) event.startAt = parseDate(startAt);
+    if (endAt !== undefined) event.endAt = parseDate(endAt);
+    if (location !== undefined) event.location = location;
+    if (isPrivate !== undefined && idsEqual(event.userId, req.user._id)) {
+      event.isPrivate = Boolean(isPrivate);
+    }
+
+    if (!event.startAt || !event.endAt || event.endAt <= event.startAt) {
+      return res.status(400).json({ message: 'End time must be after start time' });
+    }
+
+    await event.save();
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'SCHEDULE_UPDATED',
+      entityType: 'ScheduleEvent',
+      entityId: event._id,
+    });
+
+    const populated = await populateEvent(ScheduleEvent.findById(event._id));
+    return res.json({ event: serializeEvent(populated) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to update schedule item' });
+  }
+};
+
+const deleteScheduleEvent = async (req, res) => {
+  try {
+    const event = await ScheduleEvent.findById(req.params.id);
+
+    if (!event) {
+      return res.status(404).json({ message: 'Schedule item not found' });
+    }
+
+    if (!canManageEvent(req.user, event)) {
+      return res.status(403).json({ message: 'You do not have permission to delete this schedule item' });
+    }
+
+    await Reminder.deleteMany({ eventId: event._id });
+    await event.deleteOne();
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'SCHEDULE_DELETED',
+      entityType: 'ScheduleEvent',
+      entityId: event._id,
+    });
+
+    return res.json({ message: 'Schedule item deleted' });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to delete schedule item' });
+  }
+};
+
+module.exports = {
+  listSchedule,
+  createScheduleEvent,
+  updateScheduleEvent,
+  deleteScheduleEvent,
+};
