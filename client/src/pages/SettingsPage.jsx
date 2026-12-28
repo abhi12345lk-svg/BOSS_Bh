@@ -256,7 +256,7 @@ const SettingsPage = () => {
           <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
             <h2 className="text-sm font-semibold text-slate-900">User access control</h2>
             {managedUsers.length === 0 ? (
-              <p className="text-sm text-slate-500">No Business Head account found.</p>
+              <p className="text-sm text-slate-500">No employee account found.</p>
             ) : (
               managedUsers.map((item) => (
                 <div key={item.id} className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">

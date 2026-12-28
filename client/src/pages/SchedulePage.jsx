@@ -113,7 +113,7 @@ const SchedulePage = () => {
               view === 'other' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
             }`}
           >
-            Boss / Business Head Shared Schedule
+            Admin / Employee shared schedule
           </button>
         </div>
       </div>

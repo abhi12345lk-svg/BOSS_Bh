@@ -240,7 +240,7 @@ const DashboardPage = () => {
                       {task.title}
                     </Link>
                     <p className="mt-1 text-xs text-slate-500">
-                      From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
+                      From {task.assignedBy?.name || 'Employee'} · {formatISTDateTime(task.createdAt)}
                     </p>
                     <span className={`mt-2 inline-block border px-2 py-0.5 text-xs ${statusClass(task.status)}`}>
                       {statusLabel(task.status)}
