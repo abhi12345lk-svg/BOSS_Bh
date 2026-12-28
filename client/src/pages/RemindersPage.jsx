@@ -642,9 +642,11 @@ const RemindersPage = () => {
                     <option value="">Select an active task</option>
                     {tasks.map((task) => {
                       const anchor = task.dueAt || task.startAt;
+                      const ownerTag = isBoss && task.assignedTo?.name ? ` · ${task.assignedTo.name}` : '';
                       return (
                         <option key={task._id} value={task._id}>
-                          {task.title} ({anchor ? `Due ${formatISTDateTime(anchor)}` : 'No date — use custom'})
+                          {task.title}
+                          {ownerTag} ({anchor ? `Due ${formatISTDateTime(anchor)}` : 'No date — use custom'})
                         </option>
                       );
                     })}

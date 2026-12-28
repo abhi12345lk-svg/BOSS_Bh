@@ -1,9 +1,17 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { UserPlus, X } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { uploadsBaseUrl } from '../utils/taskUi';
+
+const emptyBhForm = {
+  name: '',
+  email: '',
+  password: '',
+  confirmPassword: '',
+};
 
 const SettingsPage = () => {
   const { user, isBoss, logout, refreshUser } = useAuth();
@@ -27,6 +35,9 @@ const SettingsPage = () => {
   const [savingProfile, setSavingProfile] = useState(false);
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingCompany, setSavingCompany] = useState(false);
+  const [addBhOpen, setAddBhOpen] = useState(false);
+  const [bhForm, setBhForm] = useState(emptyBhForm);
+  const [creatingBh, setCreatingBh] = useState(false);
 
   const applyUser = (nextUser) => {
     refreshUser(nextUser);
@@ -136,6 +147,31 @@ const SettingsPage = () => {
       toast.success(data.user.isActive ? 'Account activated' : 'Account deactivated');
     } catch (error) {
       toast.error(error.response?.data?.message || `Unable to ${actionLabel.toLowerCase()} account`);
+    }
+  };
+
+  const handleCreateBh = async (event) => {
+    event.preventDefault();
+    if (bhForm.password !== bhForm.confirmPassword) {
+      toast.error('Password and confirmation do not match');
+      return;
+    }
+
+    setCreatingBh(true);
+    try {
+      const { data } = await api.post('/settings/users', {
+        name: bhForm.name,
+        email: bhForm.email,
+        password: bhForm.password,
+      });
+      setManagedUsers((current) => [...current, data.user]);
+      setBhForm(emptyBhForm);
+      setAddBhOpen(false);
+      toast.success('Business Head account created');
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to create Business Head account');
+    } finally {
+      setCreatingBh(false);
     }
   };
 
@@ -317,7 +353,25 @@ const SettingsPage = () => {
           </form>
 
           <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Business Head access control</h2>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-semibold text-slate-900">Business Head access control</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {managedUsers.filter((item) => item.isActive).length} active · {managedUsers.length} total
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setBhForm(emptyBhForm);
+                  setAddBhOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
+              >
+                <UserPlus size={14} />
+                Add Business Head
+              </button>
+            </div>
             {managedUsers.length === 0 ? (
               <p className="text-sm text-slate-500">No Business Head account found.</p>
             ) : (
@@ -364,6 +418,93 @@ const SettingsPage = () => {
           Sign out
         </button>
       </div>
+
+      {addBhOpen ? (
+        <div className="ins-modal-overlay bg-slate-900/40">
+          <div className="ins-modal-panel max-w-md">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Add Business Head</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  They can sign in on the Login page using this email and password.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAddBhOpen(false)}
+                aria-label="Close"
+                className="text-slate-500 hover:text-slate-900"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form className="space-y-3" onSubmit={handleCreateBh}>
+              <label className="block text-sm text-slate-700">
+                Full name
+                <input
+                  required
+                  value={bhForm.name}
+                  onChange={(event) => setBhForm((current) => ({ ...current, name: event.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                  placeholder="e.g. Rahul Sharma"
+                />
+              </label>
+              <label className="block text-sm text-slate-700">
+                Email
+                <input
+                  required
+                  type="email"
+                  autoComplete="off"
+                  value={bhForm.email}
+                  onChange={(event) => setBhForm((current) => ({ ...current, email: event.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                  placeholder="e.g. rahul@inextsoftware.in"
+                />
+              </label>
+              <label className="block text-sm text-slate-700">
+                Password
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={bhForm.password}
+                  onChange={(event) => setBhForm((current) => ({ ...current, password: event.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                />
+              </label>
+              <label className="block text-sm text-slate-700">
+                Confirm password
+                <input
+                  required
+                  type="password"
+                  minLength={6}
+                  autoComplete="new-password"
+                  value={bhForm.confirmPassword}
+                  onChange={(event) => setBhForm((current) => ({ ...current, confirmPassword: event.target.value }))}
+                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-2">
+                <button
+                  type="button"
+                  onClick={() => setAddBhOpen(false)}
+                  className="rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={creatingBh}
+                  className="rounded-md bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {creatingBh ? 'Creating…' : 'Create Business Head'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

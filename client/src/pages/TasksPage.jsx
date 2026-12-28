@@ -42,6 +42,7 @@ const TasksPage = () => {
   const { user, isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState([]);
+  const [bhUsers, setBhUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [search, setSearch] = useState('');
@@ -54,12 +55,14 @@ const TasksPage = () => {
   const rawView = searchParams.get('view');
   const rawPriority = (searchParams.get('priority') || '').toUpperCase();
   const priorityFilter = ['HIGH', 'MEDIUM', 'LOW'].includes(rawPriority) ? rawPriority : '';
+  const assigneeFilter = isBoss ? searchParams.get('assignedTo') || '' : '';
   const activeTab = rawView && allowedIds.has(rawView) ? rawView : defaultTab;
 
-  const updateParams = (nextView, nextPriority) => {
+  const updateParams = (nextView, nextPriority, nextAssignee = assigneeFilter) => {
     const params = {};
     if (nextView && nextView !== defaultTab) params.view = nextView;
     if (nextPriority) params.priority = nextPriority;
+    if (isBoss && nextAssignee) params.assignedTo = nextAssignee;
     setSearchParams(params, { replace: true });
   };
 
@@ -67,9 +70,20 @@ const TasksPage = () => {
     const params = {};
     if (activeTab !== 'all') params.view = activeTab;
     if (priorityFilter) params.priority = priorityFilter;
+    if (isBoss && assigneeFilter) params.assignedTo = assigneeFilter;
     if (search.trim()) params.search = search.trim();
     return params;
-  }, [activeTab, priorityFilter, search]);
+  }, [activeTab, priorityFilter, assigneeFilter, isBoss, search]);
+
+  useEffect(() => {
+    if (!isBoss) return;
+    api
+      .get('/users')
+      .then(({ data }) => {
+        setBhUsers((data.users || []).filter((item) => item.role === 'BUSINESS_HEAD'));
+      })
+      .catch(() => {});
+  }, [isBoss]);
 
   const loadTasks = async () => {
     setLoading(true);
@@ -148,7 +162,8 @@ const TasksPage = () => {
     }
   };
 
-  const hasFilters = activeTab !== defaultTab || Boolean(priorityFilter) || Boolean(search.trim());
+  const hasFilters =
+    activeTab !== defaultTab || Boolean(priorityFilter) || Boolean(assigneeFilter) || Boolean(search.trim());
 
   return (
     <div className="space-y-5">
@@ -234,12 +249,28 @@ const TasksPage = () => {
           <option value="LOW">Low priority</option>
         </select>
 
+        {isBoss && bhUsers.length > 1 && !['personal', 'requests'].includes(activeTab) ? (
+          <select
+            aria-label="Filter by Business Head"
+            value={assigneeFilter}
+            onChange={(event) => updateParams(activeTab, priorityFilter, event.target.value)}
+            className="ins-field shrink-0 sm:w-52"
+          >
+            <option value="">All Business Heads</option>
+            {bhUsers.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.name}
+              </option>
+            ))}
+          </select>
+        ) : null}
+
         {hasFilters ? (
           <button
             type="button"
             onClick={() => {
               setSearch('');
-              updateParams(defaultTab, '');
+              updateParams(defaultTab, '', '');
             }}
             className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
           >

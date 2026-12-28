@@ -3,6 +3,7 @@ const User = require('../models/User');
 const Reminder = require('../models/Reminder');
 const TaskComment = require('../models/TaskComment');
 const ActivityLog = require('../models/ActivityLog');
+const { isValidObjectId } = require('../middleware/validateObjectId');
 const { logActivity } = require('../utils/activityLogger');
 const { createNotification } = require('../utils/notifyHelper');
 const { getIstDayBounds } = require('../utils/dateRange');
@@ -83,7 +84,7 @@ const deleteTaskReminders = async (taskId) => {
 const listTasks = async (req, res) => {
   try {
     const now = new Date();
-    const { status, priority, view, search, archived } = req.query;
+    const { status, priority, view, search, archived, assignedTo } = req.query;
     const filter = {};
 
     if (archived === 'true') {
@@ -106,6 +107,10 @@ const listTasks = async (req, res) => {
 
     if (priority) {
       filter.priority = String(priority).toUpperCase();
+    }
+
+    if (req.user.role === 'BOSS' && assignedTo && isValidObjectId(assignedTo)) {
+      filter.assignedTo = assignedTo;
     }
 
     if (search) {
