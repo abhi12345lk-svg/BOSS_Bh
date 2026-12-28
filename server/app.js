@@ -11,6 +11,8 @@ const scheduleRoutes = require('./routes/scheduleRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const authMiddleware = require('./middleware/authMiddleware');
+const User = require('./models/User');
 const { serveUploadedFile } = require('./utils/fileStore');
 const { runReminderJobs } = require('./jobs/reminderCron');
 
@@ -70,7 +72,24 @@ if (runRemindersOnTraffic) {
   });
 }
 
-app.get('/uploads/:filename', serveUploadedFile);
+app.get('/uploads/:filename', async (req, res) => {
+  try {
+    const filename = require('path').basename(req.params.filename || '');
+    if (!filename) {
+      return res.status(400).json({ message: 'File name is required' });
+    }
+
+    const isLogo = await User.exists({ companyLogo: `/uploads/${filename}` });
+    if (isLogo) {
+      return serveUploadedFile(req, res, { publicAccess: true });
+    }
+
+    return authMiddleware(req, res, () => serveUploadedFile(req, res));
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to load file' });
+  }
+});
 
 app.get('/api/health', (req, res) => {
   res.json({ status: 'ok', service: 'inext-boss-bh-api' });
@@ -78,6 +97,10 @@ app.get('/api/health', (req, res) => {
 
 app.get('/api/internal/reminders', async (req, res) => {
   const secret = process.env.CRON_SECRET;
+  const isProd = Boolean(process.env.VERCEL || process.env.NODE_ENV === 'production');
+  if (!secret && isProd) {
+    return res.status(503).json({ message: 'CRON_SECRET is not configured' });
+  }
   if (secret && req.headers.authorization !== `Bearer ${secret}`) {
     return res.status(401).json({ message: 'Unauthorized' });
   }

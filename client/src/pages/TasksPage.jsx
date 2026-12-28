@@ -43,7 +43,12 @@ const TasksPage = () => {
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const tabs = isBoss ? adminTabs : employeeTabs;
-  const activeTab = searchParams.get('view') || (isBoss ? 'all' : 'my');
+  const allowedEmployeeTabs = new Set(employeeTabs.map((item) => item.id));
+  const rawView = searchParams.get('view');
+  const activeTab =
+    isBoss || !rawView || allowedEmployeeTabs.has(rawView)
+      ? rawView || (isBoss ? 'all' : 'my')
+      : 'my';
 
   const query = useMemo(() => {
     const params = {};
@@ -70,6 +75,12 @@ const TasksPage = () => {
       setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (!isBoss && rawView && !allowedEmployeeTabs.has(rawView)) {
+      setSearchParams({}, { replace: true });
+    }
+  }, [isBoss, rawView, allowedEmployeeTabs, setSearchParams]);
 
   useEffect(() => {
     loadTasks();

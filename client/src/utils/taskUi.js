@@ -82,3 +82,18 @@ export const uploadsBaseUrl = () => {
     (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
   return apiUrl.replace(/\/api\/?$/, '');
 };
+
+export const openAuthenticatedUpload = async (apiClient, file) => {
+  const response = await apiClient.get(file.path, {
+    baseURL: uploadsBaseUrl(),
+    responseType: 'blob',
+  });
+  const blobUrl = URL.createObjectURL(response.data);
+  const anchor = document.createElement('a');
+  anchor.href = blobUrl;
+  anchor.download = file.originalName || 'download';
+  anchor.target = '_blank';
+  anchor.rel = 'noreferrer';
+  anchor.click();
+  URL.revokeObjectURL(blobUrl);
+};

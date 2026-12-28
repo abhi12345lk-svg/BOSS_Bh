@@ -39,7 +39,7 @@ const fileFilter = (_req, file, cb) => {
   const mimeOk = allowedMimeTypes.has(file.mimetype);
   const extOk = allowedExtensions.has(ext);
 
-  if (mimeOk || extOk) {
+  if (mimeOk && extOk) {
     cb(null, true);
     return;
   }

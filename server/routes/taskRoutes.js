@@ -16,20 +16,23 @@ const {
   updateCompletionNotes,
 } = require('../controllers/taskController');
 
+const { validateObjectIdParam } = require('../middleware/validateObjectId');
+
 const router = express.Router();
+const taskId = validateObjectIdParam('id');
 
 router.use(authMiddleware);
 
 router.get('/', listTasks);
 router.post('/', createTask);
-router.get('/:id', getTask);
-router.put('/:id', updateTask);
-router.post('/:id/attachments', uploadTaskFiles, addAttachments);
-router.post('/:id/comments', addComment);
-router.patch('/:id/completion-notes', updateCompletionNotes);
-router.patch('/:id/status', updateTaskStatus);
-router.patch('/:id/revised-due', authorizeRoles('BOSS'), handleRevisedDue);
-router.patch('/:id/request-action', authorizeRoles('BOSS'), handleRequestAction);
-router.patch('/:id/cancel', cancelTask);
+router.get('/:id', taskId, getTask);
+router.put('/:id', taskId, updateTask);
+router.post('/:id/attachments', taskId, uploadTaskFiles, addAttachments);
+router.post('/:id/comments', taskId, addComment);
+router.patch('/:id/completion-notes', taskId, updateCompletionNotes);
+router.patch('/:id/status', taskId, updateTaskStatus);
+router.patch('/:id/revised-due', taskId, authorizeRoles('BOSS'), handleRevisedDue);
+router.patch('/:id/request-action', taskId, authorizeRoles('BOSS'), handleRequestAction);
+router.patch('/:id/cancel', taskId, cancelTask);
 
 module.exports = router;

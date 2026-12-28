@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import DailyReportsPage from './DailyReportsPage';
@@ -11,9 +12,20 @@ const hubTabs = [
 const ReportsPage = () => {
   const { isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get('tab') || (isBoss ? 'tasks' : 'daily');
+  const rawTab = searchParams.get('tab');
+  const tab = !isBoss && rawTab === 'tasks' ? 'daily' : rawTab || (isBoss ? 'tasks' : 'daily');
+  const visibleTabs = isBoss ? hubTabs : hubTabs.filter((item) => item.id === 'daily');
+
+  useEffect(() => {
+    if (!isBoss && rawTab === 'tasks') {
+      setSearchParams({ tab: 'daily' }, { replace: true });
+    }
+  }, [isBoss, rawTab, setSearchParams]);
 
   const setTab = (id) => {
+    if (!isBoss && id === 'tasks') {
+      return;
+    }
     setSearchParams(id === 'tasks' ? {} : { tab: id }, { replace: true });
   };
 
@@ -29,7 +41,7 @@ const ReportsPage = () => {
       </div>
 
       <div className="ins-tab-wrap">
-        {hubTabs.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -46,7 +58,7 @@ const ReportsPage = () => {
       </div>
 
       <div className="ins-tab-scroll -mx-1 px-1">
-        {hubTabs.map((item) => (
+        {visibleTabs.map((item) => (
           <button
             key={`${item.id}-m`}
             type="button"

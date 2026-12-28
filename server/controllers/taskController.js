@@ -69,6 +69,10 @@ const createTaskReminder = async ({ task, userId, reminderPreset, customRemindAt
   });
 };
 
+const deleteTaskReminders = async (taskId) => {
+  await Reminder.deleteMany({ taskId });
+};
+
 const listTasks = async (req, res) => {
   try {
     const now = new Date();
@@ -103,6 +107,10 @@ const listTasks = async (req, res) => {
     }
 
     const normalizedView = String(view || 'all').toLowerCase();
+
+    if (req.user.role !== 'BOSS' && ['assigned', 'personal', 'requests'].includes(normalizedView)) {
+      return res.status(403).json({ message: 'You do not have access to this task view' });
+    }
 
     if (normalizedView === 'my') {
       filter.assignedTo = req.user._id;
@@ -280,7 +288,9 @@ const createTask = async (req, res) => {
         description: description || '',
         assignedBy: req.user._id,
         assignedTo: assignee._id,
-        priority: ['HIGH', 'MEDIUM', 'LOW'].includes(priority) ? priority : 'MEDIUM',
+        priority: ['HIGH', 'MEDIUM', 'LOW'].includes(String(priority || 'MEDIUM').toUpperCase())
+          ? String(priority).toUpperCase()
+          : 'MEDIUM',
         status: 'PENDING',
         isRequest,
         requestStatus,
@@ -288,12 +298,14 @@ const createTask = async (req, res) => {
         dueAt: parseDate(dueAt),
       });
 
-      await createTaskReminder({
-        task,
-        userId: assignee._id,
-        reminderPreset,
-        customRemindAt,
-      });
+      if (!isRequest) {
+        await createTaskReminder({
+          task,
+          userId: assignee._id,
+          reminderPreset,
+          customRemindAt,
+        });
+      }
 
       await logActivity({
         userId: req.user._id,
@@ -467,14 +479,20 @@ const updateTaskStatus = async (req, res) => {
     const isAssignee = idsEqual(task.assignedTo, req.user._id);
     const isOwnBossTask = isBoss && isAssignee;
 
-    if (!isBoss && !isAssignee) {
-      return res.status(403).json({ message: 'Only the assignee or Admin can update task status' });
+    if (sendBack || nextStatus === 'REVIEWED') {
+      if (!isBoss) {
+        return res.status(403).json({
+          message:
+            nextStatus === 'REVIEWED'
+              ? 'Only the Admin can approve a completed task'
+              : 'Only the Admin can send a task back for more work',
+        });
+      }
+    } else if (!isAssignee) {
+      return res.status(403).json({ message: 'Only the assignee can update task status' });
     }
 
     if (sendBack) {
-      if (!isBoss) {
-        return res.status(403).json({ message: 'Only the Admin can send a task back for more work' });
-      }
       if (task.status !== 'COMPLETED') {
         return res.status(400).json({ message: 'Only submitted completions can be sent back' });
       }
@@ -584,9 +602,6 @@ const updateTaskStatus = async (req, res) => {
         task.status = 'REVIEWED';
       }
     } else if (nextStatus === 'REVIEWED') {
-      if (!isBoss) {
-        return res.status(403).json({ message: 'Only the Admin can approve a completed task' });
-      }
       if (task.status !== 'COMPLETED') {
         return res.status(400).json({ message: 'Only completed tasks can be approved' });
       }
@@ -661,6 +676,7 @@ const handleRevisedDue = async (req, res) => {
       });
     } else if (action === 'REJECT') {
       task.revisedDueStatus = 'REJECTED';
+      task.revisedDueAt = null;
       if (feedback) {
         task.adminFeedback = feedback;
         await recordStatusRemark({
@@ -698,6 +714,10 @@ const handleRevisedDue = async (req, res) => {
 
 const handleRequestAction = async (req, res) => {
   try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can action task requests' });
+    }
+
     const task = await Task.findById(req.params.id);
 
     if (!task) {
@@ -708,6 +728,10 @@ const handleRequestAction = async (req, res) => {
       return res.status(400).json({ message: 'This task is not a pending request' });
     }
 
+    if (!idsEqual(task.assignedTo, req.user._id)) {
+      return res.status(403).json({ message: 'Only the Admin assignee can accept or reject this request' });
+    }
+
     const action = String(req.body.action || '').toUpperCase();
     const businessHeadId = task.assignedBy;
 
@@ -715,14 +739,26 @@ const handleRequestAction = async (req, res) => {
       task.requestStatus = 'ACCEPTED';
       task.isRequest = false;
       task.status = 'PENDING';
+      await createTaskReminder({
+        task,
+        userId: task.assignedTo,
+        reminderPreset: 'none',
+        customRemindAt: null,
+      });
     } else if (action === 'REJECT') {
       task.requestStatus = 'REJECTED';
+      task.isRequest = false;
       task.status = 'CANCELLED';
+      task.isArchived = true;
     } else {
       return res.status(400).json({ message: 'Action must be ACCEPT or REJECT' });
     }
 
     await task.save();
+
+    if (action === 'REJECT') {
+      await deleteTaskReminders(task._id);
+    }
 
     await logActivity({
       userId: req.user._id,
@@ -764,14 +800,24 @@ const cancelTask = async (req, res) => {
     const isBoss = req.user.role === 'BOSS';
     const isSelfCreatedPersonal =
       idsEqual(task.assignedBy, req.user._id) && idsEqual(task.assignedTo, req.user._id);
+    const isPendingOwnRequest =
+      task.isRequest &&
+      task.requestStatus === 'PENDING' &&
+      idsEqual(task.assignedBy, req.user._id);
 
-    if (!isBoss && !isSelfCreatedPersonal) {
-      return res.status(403).json({ message: 'You can cancel only self-created personal tasks' });
+    if (!isBoss && !isSelfCreatedPersonal && !isPendingOwnRequest) {
+      return res.status(403).json({ message: 'You can cancel only self-created personal tasks or pending requests' });
+    }
+
+    if (isPendingOwnRequest) {
+      task.isRequest = false;
+      task.requestStatus = 'REJECTED';
     }
 
     task.status = 'CANCELLED';
     task.isArchived = true;
     await task.save();
+    await deleteTaskReminders(task._id);
 
     await logActivity({
       userId: req.user._id,
@@ -856,6 +902,10 @@ const addComment = async (req, res) => {
 
     if (!canViewTask(req.user, task)) {
       return res.status(403).json({ message: 'You do not have permission to comment on this task' });
+    }
+
+    if (task.isArchived || task.status === 'CANCELLED') {
+      return res.status(400).json({ message: 'Cancelled tasks cannot receive comments' });
     }
 
     const commentText = String(req.body.comment || '').trim();

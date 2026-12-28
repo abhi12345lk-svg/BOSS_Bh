@@ -16,6 +16,7 @@ const TaskActions = ({
   const isAssignee = assignedToId === currentUserId;
   const isSelfPersonal = assignedById === currentUserId && assignedToId === currentUserId;
   const pendingRequest = task.isRequest && task.requestStatus === 'PENDING';
+  const isPendingOwnRequest = pendingRequest && assignedById === currentUserId && !isBoss;
   const buttonClass = compact
   ? `ins-touch-btn inline-flex items-center justify-center border border-slate-200 px-2 py-2 text-xs text-slate-700 hover:bg-slate-50 ${mobileGrid ? 'w-full' : ''}`
     : 'ins-touch-btn inline-flex w-full items-center justify-center border border-slate-200 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 sm:w-auto';
@@ -45,13 +46,13 @@ const TaskActions = ({
         </>
       )}
 
-      {!pendingRequest && (isBoss || isAssignee) && ['PENDING', 'DELAYED'].includes(task.status) && (
+      {!pendingRequest && isAssignee && ['PENDING', 'DELAYED'].includes(task.status) && (
         <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'IN_PROGRESS')}>
           {task.status === 'DELAYED' ? 'Resume' : 'Start'}
         </button>
       )}
 
-      {!pendingRequest && (isBoss || isAssignee) && ['IN_PROGRESS', 'DELAYED'].includes(task.status) && (
+      {!pendingRequest && isAssignee && ['IN_PROGRESS', 'DELAYED'].includes(task.status) && (
         <>
           <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'COMPLETED')}>
             {employeeWorkflow ? 'Submit' : 'Complete'}
@@ -70,7 +71,7 @@ const TaskActions = ({
         </button>
       )}
 
-      {(isBoss || isSelfPersonal) && (
+      {(isBoss || isSelfPersonal || isPendingOwnRequest) && (
         <button type="button" className={buttonClass} onClick={() => onCancel(task)}>
           Cancel
         </button>

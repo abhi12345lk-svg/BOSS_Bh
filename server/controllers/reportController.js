@@ -132,13 +132,27 @@ const listReports = async (req, res) => {
     }
 
     if (req.user.role !== 'BOSS') {
+      if (req.query.userId && String(req.query.userId) !== String(req.user._id)) {
+        return res.status(403).json({ message: 'You can view only your own daily reports' });
+      }
       filter.userId = req.user._id;
     } else if (req.query.userId) {
       filter.userId = req.query.userId;
     }
 
     const reports = await populateReport(DailyReport.find(filter).sort({ reportDate: -1, updatedAt: -1 }));
-    const submissionStatus = await getSubmissionStatus(todayKey);
+
+    let submissionStatus;
+    if (req.user.role === 'BOSS') {
+      submissionStatus = await getSubmissionStatus(todayKey);
+    } else {
+      const ownToday = await DailyReport.findOne({ userId: req.user._id, reportDate: todayKey });
+      submissionStatus = {
+        reportDate: todayKey,
+        submitted: Boolean(ownToday),
+        updatedAt: ownToday?.updatedAt || null,
+      };
+    }
 
     return res.json({
       reports: reports.map(serializeReport),
@@ -152,6 +166,10 @@ const listReports = async (req, res) => {
 
 const addBossComment = async (req, res) => {
   try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can comment on daily reports' });
+    }
+
     const report = await DailyReport.findById(req.params.id);
 
     if (!report) {
@@ -177,10 +195,9 @@ const addBossComment = async (req, res) => {
       entityId: report._id,
     });
 
-    const businessHead = await User.findOne({ role: 'BUSINESS_HEAD', isActive: true });
-    if (businessHead && String(report.userId) === String(businessHead._id)) {
+    if (report.userId && String(report.userId) !== String(req.user._id)) {
       await createNotification({
-        userId: businessHead._id,
+        userId: report.userId,
         title: 'Admin commented on your report',
         message: comment,
         type: 'REPORT_COMMENT',

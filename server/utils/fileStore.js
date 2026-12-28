@@ -1,5 +1,8 @@
 const path = require('path');
 const mongoose = require('mongoose');
+const Task = require('../models/Task');
+const User = require('../models/User');
+const { canViewTask } = require('./taskHelpers');
 
 const BUCKET = 'uploads';
 
@@ -29,12 +32,45 @@ const saveUploadedFile = (file) =>
     stream.end(file.buffer);
   });
 
-const serveUploadedFile = async (req, res) => {
+const assertCanAccessFile = async (req, filename) => {
+  if (!req.user) {
+    return { status: 401, message: 'Authentication required' };
+  }
+
+  const task = await Task.findOne({
+    $or: [{ 'attachments.filename': filename }, { 'attachments.path': `/uploads/${filename}` }],
+  });
+
+  if (!task) {
+    return { status: 404, message: 'File not found' };
+  }
+
+  if (!canViewTask(req.user, task)) {
+    return { status: 403, message: 'You do not have permission to access this file' };
+  }
+
+  return null;
+};
+
+const isPublicCompanyLogo = async (filename) =>
+  User.exists({ companyLogo: `/uploads/${filename}` });
+
+const serveUploadedFile = async (req, res, options = {}) => {
+  const publicAccess = Boolean(options.publicAccess);
   try {
     const filename = path.basename(req.params.filename || req.query.filename || '');
 
     if (!filename) {
       return res.status(400).json({ message: 'File name is required' });
+    }
+
+    if (!publicAccess) {
+      const accessError = await assertCanAccessFile(req, filename);
+      if (accessError) {
+        return res.status(accessError.status).json({ message: accessError.message });
+      }
+    } else if (!(await isPublicCompanyLogo(filename))) {
+      return res.status(404).json({ message: 'File not found' });
     }
 
     const fileDoc = await mongoose.connection.db.collection(`${BUCKET}.files`).findOne({ filename });

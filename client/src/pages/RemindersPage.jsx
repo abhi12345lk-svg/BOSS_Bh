@@ -50,8 +50,8 @@ const RemindersPage = () => {
 
   const loadReferenceData = async () => {
     const [userRes, taskRes, scheduleRes] = await Promise.all([
-      api.get('/users'),
-      api.get('/tasks'),
+      isBoss ? api.get('/users') : Promise.resolve({ data: { users: [] } }),
+      api.get('/tasks', { params: { view: 'my' } }),
       api.get('/schedule', { params: { date: toISTDateKey(), view: 'own' } }),
     ]);
     setUsers(userRes.data.users || []);

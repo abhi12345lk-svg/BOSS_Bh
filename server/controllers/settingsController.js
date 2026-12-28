@@ -81,6 +81,10 @@ const updatePassword = async (req, res) => {
 
 const updateCompany = async (req, res) => {
   try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can update company settings' });
+    }
+
     const { companyName, timezone } = req.body;
     const users = await User.find({ isActive: true });
 
@@ -107,6 +111,10 @@ const updateCompany = async (req, res) => {
 
 const listManagedUsers = async (req, res) => {
   try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can manage users' });
+    }
+
     const users = await User.find({ role: 'BUSINESS_HEAD' }).select('name email role isActive');
     return res.json({
       users: users.map((user) => ({
@@ -124,6 +132,10 @@ const listManagedUsers = async (req, res) => {
 
 const toggleUserActive = async (req, res) => {
   try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can manage users' });
+    }
+
     const user = await User.findById(req.params.id);
     if (!user) {
       return res.status(404).json({ message: 'User not found' });

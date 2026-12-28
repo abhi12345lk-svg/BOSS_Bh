@@ -13,7 +13,7 @@ import {
   displayTaskStatus,
   priorityClass,
   remarkTypeLabel,
-  uploadsBaseUrl,
+  openAuthenticatedUpload,
   userIdOf,
 } from '../utils/taskUi';
 
@@ -163,7 +163,13 @@ const TaskDetailPage = () => {
   if (loading) return <p className="text-sm text-slate-500">Loading task…</p>;
   if (!task) return null;
 
-  const fileBase = uploadsBaseUrl();
+  const openAttachment = async (file) => {
+    try {
+      await openAuthenticatedUpload(api, file);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to download file');
+    }
+  };
 
   return (
     <div className="space-y-5">
@@ -231,19 +237,18 @@ const TaskDetailPage = () => {
                 <p className="text-sm text-slate-500">No attachments yet.</p>
               )}
               {(task.attachments || []).map((file) => (
-                <a
+                <button
                   key={`${file.filename}-${file.uploadedAt}`}
-                  href={`${fileBase}${file.path}`}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="flex items-center justify-between border border-slate-100 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  type="button"
+                  onClick={() => openAttachment(file)}
+                  className="flex w-full items-center justify-between border border-slate-100 px-3 py-2 text-left text-sm text-slate-700 hover:bg-slate-50"
                 >
                   <span>{file.originalName}</span>
                   <span className="inline-flex items-center gap-2 text-xs text-slate-500">
                     {formatISTDateTime(file.uploadedAt)}
                     <Download size={14} />
                   </span>
-                </a>
+                </button>
               ))}
             </div>
           </article>
