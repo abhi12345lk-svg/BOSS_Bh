@@ -6,9 +6,7 @@ import api from '../api/axios';
 import DashboardDailySummary from '../components/DashboardDailySummary';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, formatISTTime, toISTDateKey } from '../utils/dateUtils';
-import { displayStatusClass, displayTaskStatus, priorityClass, statusLabel } from '../utils/taskUi';
-
-const EmptyState = ({ text }) => <p className="text-sm text-slate-500">{text}</p>;
+import { displayStatusClass, displayTaskStatus } from '../utils/taskUi';
 
 const eventTypeLabel = (eventType) =>
   ({
@@ -18,15 +16,6 @@ const eventTypeLabel = (eventType) =>
     FOLLOW_UP: 'Follow up',
     PERSONAL: 'Personal',
   }[eventType] || eventType);
-
-const statusRoute = (key) =>
-  ({
-    PENDING: '/tasks?view=pending',
-    IN_PROGRESS: '/tasks?view=in_progress',
-    DELAYED: '/tasks?view=delayed',
-    COMPLETED: '/tasks?view=awaiting_approval',
-    REVIEWED: '/tasks?view=completed',
-  }[key] || '/tasks');
 
 const DashboardPage = () => {
   const { user, isBoss } = useAuth();
@@ -105,16 +94,19 @@ const DashboardPage = () => {
   const pendingReviews = data.bossOverview?.pendingReviews || [];
   const pendingRevisions = data.bossOverview?.pendingRevisions || [];
   const pendingTaskRequests = data.bossOverview?.pendingTaskRequests || [];
-  const allTasksSummary = data.bossOverview?.allTasksSummary || {};
+  const hasActionItems =
+    pendingTaskRequests.length > 0 || pendingReviews.length > 0 || pendingRevisions.length > 0;
+  const myStatus = data.myStatusCounts || {};
 
   return (
-    <div className="space-y-6">
-      <div className="page-card flex flex-col gap-4 p-5 sm:flex-row sm:items-center sm:justify-between">
+    <div className="space-y-5">
+      <div className="page-card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <p className="text-sm text-slate-500">Welcome back,</p>
-          <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{user?.name}</p>
-          <p className="mt-1.5 text-sm text-slate-500">
-            {isBoss ? 'Admin overview across all workspace modules (IST).' : 'Your assigned work and daily schedule (IST).'}
+          <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
+            {isBoss ? 'Admin dashboard · IST' : 'Business Head dashboard · IST'}
+          </p>
+          <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">
+            Welcome back, {user?.name}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -132,344 +124,249 @@ const DashboardPage = () => {
               <UserPlus size={15} />
               Add BH
             </Link>
-          ) : null}
-          <Link
-            to={`/schedule?date=${todayKey}`}
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Schedule
-          </Link>
-          <Link
-            to="/reminders?tab=reminders"
-            className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
-          >
-            Reminders
-          </Link>
+          ) : (
+            <Link
+              to={`/schedule?date=${todayKey}`}
+              className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              Schedule
+            </Link>
+          )}
         </div>
       </div>
 
-      <section className="grid gap-4 lg:grid-cols-3">
-        <article className="page-card p-5">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              {isBoss ? 'My tasks today' : 'What I have to do today'}
-            </p>
-            <Link
-              to={isBoss ? '/tasks?view=personal' : '/tasks?view=today'}
-              className="text-xs font-medium text-slate-700 underline"
-            >
-              View
-            </Link>
-          </div>
-          <p className="mt-2 text-2xl font-semibold text-slate-900">{pendingToday.length}</p>
-          <div className="mt-4 space-y-2.5">
-            {pendingToday.length === 0 && <EmptyState text="No tasks lined up for today." />}
-            {pendingToday.slice(0, 4).map((task) => (
-              <Link
-                key={task._id}
-                to={`/tasks/${task._id}`}
-                className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="truncate text-sm font-medium text-slate-900">{task.title}</p>
-                  <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${displayStatusClass(task)}`}>
-                    {displayTaskStatus(task)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  {task.dueAt ? `Due ${formatISTDateTime(task.dueAt)}` : 'No due date'}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </article>
-
-        <article className="page-card p-5">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-              {isBoss ? 'Business Head active tasks' : 'My open tasks'}
-            </p>
-            <Link
-              to={isBoss ? '/tasks?view=assigned' : '/tasks?view=my'}
-              className="text-xs font-medium text-slate-700 underline"
-            >
-              View
-            </Link>
-          </div>
-          <p className="mt-2 text-2xl font-semibold text-slate-900">{data.pendingTasksCount}</p>
-          <p className="mt-3 text-sm text-slate-500">
-            {isBoss
-              ? `Active tasks assigned to Business Head. My personal open: ${data.personalPendingCount ?? 0}.`
-              : 'All active tasks currently assigned to you.'}
-          </p>
-          <Link
-            to={isBoss ? '/tasks?view=assigned' : '/tasks?view=my'}
-            className="mt-4 inline-block text-sm font-medium text-slate-900 underline"
-          >
-            {isBoss ? 'Open BH tasks' : 'Open my tasks'}
-          </Link>
-        </article>
-
-        <article className="page-card p-5">
-          <div className="flex items-start justify-between gap-2">
-            <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Next on schedule</p>
-            <Link
-              to={`/schedule?date=${nextEvent ? toISTDateKey(nextEvent.startAt) : todayKey}`}
-              className="text-xs font-medium text-slate-700 underline"
-            >
-              Calendar
-            </Link>
-          </div>
-          {nextEvent ? (
-            <Link
-              to={`/schedule?date=${toISTDateKey(nextEvent.startAt)}`}
-              className="mt-3 block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <p className="truncate text-base font-semibold text-slate-900">{nextEvent.title}</p>
-                <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600">
-                  {eventTypeLabel(nextEvent.eventType)}
-                </span>
-              </div>
-              <p className="mt-1.5 text-sm text-slate-500">
-                {formatISTDateTime(nextEvent.startAt)}
-                {nextEvent.location ? ` · ${nextEvent.location}` : ''}
-              </p>
-            </Link>
-          ) : (
-            <div className="mt-4">
-              <EmptyState text="Nothing scheduled next." />
-              <Link to={`/schedule?date=${todayKey}`} className="mt-2 inline-block text-sm text-slate-900 underline">
-                Open schedule
-              </Link>
-            </div>
-          )}
-        </article>
-      </section>
-
       {isBoss ? (
-        <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Awaiting approval</p>
-            <p className="mt-2 text-2xl font-semibold text-emerald-700">{pendingReviews.length}</p>
-          </Link>
-          <Link to="/tasks?view=requests" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Pending requests</p>
-            <p className="mt-2 text-2xl font-semibold text-amber-700">{pendingTaskRequests.length}</p>
-          </Link>
-          <Link to="/tasks?view=overdue" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">BH overdue</p>
-            <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
-          </Link>
-          <Link to="/business-heads" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Active Business Heads</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{bhRows.length}</p>
-          </Link>
-        </section>
-      ) : (
-        <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
-          <Link to="/tasks?view=pending" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Pending</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{data.myStatusCounts?.PENDING ?? 0}</p>
-          </Link>
-          <Link to="/tasks?view=in_progress" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">In progress</p>
-            <p className="mt-2 text-2xl font-semibold text-blue-700">{data.myStatusCounts?.IN_PROGRESS ?? 0}</p>
-          </Link>
-          <Link to="/tasks?view=overdue" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Overdue</p>
-            <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
-          </Link>
-          <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Awaiting approval</p>
-            <p className="mt-2 text-2xl font-semibold text-emerald-700">{data.awaitingApprovalCount ?? 0}</p>
-          </Link>
-          <Link to="/tasks?view=completed" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">Completed</p>
-            <p className="mt-2 text-2xl font-semibold text-slate-900">{data.completedTasksCount ?? 0}</p>
-          </Link>
-        </section>
-      )}
-
-      {isBoss && data.bossOverview && (
-        <section className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="text-base font-semibold text-slate-900">Tasks &amp; assignments module</h2>
-              <p className="text-xs text-slate-500">{allTasksSummary.total ?? 0} total tasks tracked</p>
-            </div>
-            <Link to="/tasks" className="text-xs font-medium text-slate-700 underline">
-              Open Tasks &amp; assignments
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Link to="/tasks?view=personal" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">My tasks today</p>
+              <p className="mt-2 text-2xl font-semibold text-slate-900">{pendingToday.length}</p>
             </Link>
-          </div>
+            <Link to="/tasks?view=assigned" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">BH active tasks</p>
+              <p className="mt-2 text-2xl font-semibold text-blue-700">{data.pendingTasksCount}</p>
+            </Link>
+            <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">Awaiting approval</p>
+              <p className="mt-2 text-2xl font-semibold text-emerald-700">{pendingReviews.length}</p>
+            </Link>
+            <Link to="/tasks?view=overdue" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">BH overdue</p>
+              <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
+            </Link>
+          </section>
 
-          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-            {['PENDING', 'IN_PROGRESS', 'DELAYED', 'REVIEWED'].map((key) => (
-              <Link
-                key={key}
-                to={statusRoute(key)}
-                className="page-card p-4 transition hover:border-slate-300"
-              >
-                <p className="text-xs text-slate-500">{statusLabel(key)}</p>
-                <p className="mt-1.5 text-xl font-semibold text-slate-900">{allTasksSummary[key] ?? 0}</p>
-              </Link>
-            ))}
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-2">
+          <section className="grid gap-4 lg:grid-cols-2">
             <article className="page-card p-5">
               <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">Business Head active tasks</h3>
-                <Link to="/tasks?view=assigned" className="text-xs font-medium text-slate-700 underline">
-                  View all
+                <h2 className="text-sm font-semibold text-slate-900">Needs your action</h2>
+                <Link to="/tasks?view=requests" className="text-xs font-medium text-slate-600 underline">
+                  Requests ({pendingTaskRequests.length})
                 </Link>
               </div>
-              <div className="mt-4 space-y-2.5">
-                {(data.bossOverview.employeePendingTasks || []).length === 0 && (
-                  <EmptyState text="Business Head has no pending tasks." />
-                )}
-                {(data.bossOverview.employeePendingTasks || []).slice(0, 6).map((task) => (
-                  <Link
-                    key={task._id}
-                    to={`/tasks/${task._id}`}
-                    className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-                  >
-                    <div className="flex items-center justify-between gap-3">
-                      <p className="truncate text-sm font-medium text-slate-900">{task.title}</p>
-                      <span className={`shrink-0 rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
-                        {task.priority}
-                      </span>
+
+              {!hasActionItems ? (
+                <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                  All caught up — no approvals, revised deadlines, or BH requests pending.
+                </p>
+              ) : (
+                <div className="mt-4 space-y-4">
+                  {pendingTaskRequests.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
+                        Task requests from BH
+                      </p>
+                      {pendingTaskRequests.map((task) => (
+                        <div key={task._id} className="space-y-2 rounded-lg border border-slate-100 p-3">
+                          <div>
+                            <Link to={`/tasks/${task._id}`} className="text-sm font-medium text-slate-900 hover:underline">
+                              {task.title}
+                            </Link>
+                            <p className="mt-0.5 text-xs text-slate-500">
+                              From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
+                            </p>
+                          </div>
+                          <div className="flex gap-2">
+                            <button
+                              type="button"
+                              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                              onClick={() => handleRequestAction(task._id, 'ACCEPT')}
+                            >
+                              Accept
+                            </button>
+                            <button
+                              type="button"
+                              className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                              onClick={() => handleRequestAction(task._id, 'REJECT')}
+                            >
+                              Reject
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {task.assignedTo?.name} · {displayTaskStatus(task)} · Due {formatISTDateTime(task.dueAt)}
-                    </p>
-                  </Link>
-                ))}
-              </div>
+                  )}
+
+                  {pendingReviews.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                        Awaiting approval
+                      </p>
+                      {pendingReviews.slice(0, 5).map((task) => (
+                        <Link
+                          key={task._id}
+                          to={`/tasks/${task._id}`}
+                          className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
+                        >
+                          <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
+                          </p>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+
+                  {pendingRevisions.length > 0 && (
+                    <div className="space-y-2">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+                        Revised deadline requests
+                      </p>
+                      {pendingRevisions.slice(0, 5).map((task) => (
+                        <Link
+                          key={task._id}
+                          to={`/tasks/${task._id}`}
+                          className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
+                        >
+                          <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                          <p className="mt-0.5 text-xs text-slate-500">
+                            {task.assignedTo?.name} · proposed {formatISTDateTime(task.revisedDueAt)}
+                          </p>
+                        </Link>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
             </article>
 
-            <div className="space-y-4">
-              <article className="page-card p-5">
+            <article className="page-card space-y-4 p-5">
+              <div>
                 <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">Awaiting approval</h3>
-                  <Link to="/tasks?view=awaiting_approval" className="text-xs font-medium text-slate-700 underline">
-                    View all
+                  <h2 className="text-sm font-semibold text-slate-900">My day</h2>
+                  <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-600 underline">
+                    Schedule
                   </Link>
                 </div>
-                <div className="mt-3 space-y-2">
-                  {pendingReviews.length === 0 && <EmptyState text="No tasks waiting for approval." />}
-                  {pendingReviews.slice(0, 4).map((task) => (
-                    <Link
-                      key={task._id}
-                      to={`/tasks/${task._id}`}
-                      className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
-                    >
-                      <p className="text-sm font-medium text-slate-900">{task.title}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
-                      </p>
-                    </Link>
-                  ))}
-                </div>
-              </article>
 
-              <article className="page-card p-5">
-                <h3 className="text-sm font-semibold text-slate-900">Revised deadlines</h3>
                 <div className="mt-3 space-y-2">
-                  {pendingRevisions.length === 0 && <EmptyState text="No revised deadlines pending." />}
-                  {pendingRevisions.slice(0, 4).map((task) => (
-                    <Link
-                      key={task._id}
-                      to={`/tasks/${task._id}`}
-                      className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
-                    >
-                      <p className="text-sm font-medium text-slate-900">{task.title}</p>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {task.assignedTo?.name} · proposed {formatISTDateTime(task.revisedDueAt)}
-                      </p>
-                      {task.revisedDueReason ? (
-                        <p className="mt-1 line-clamp-2 text-xs text-slate-600">{task.revisedDueReason}</p>
-                      ) : null}
-                    </Link>
-                  ))}
+                  {pendingToday.length === 0 ? (
+                    <p className="text-xs text-slate-500">No personal tasks lined up today.</p>
+                  ) : (
+                    pendingToday.slice(0, 3).map((task) => (
+                      <Link
+                        key={task._id}
+                        to={`/tasks/${task._id}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                      >
+                        <span className="truncate text-sm font-medium text-slate-900">{task.title}</span>
+                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${displayStatusClass(task)}`}>
+                          {displayTaskStatus(task)}
+                        </span>
+                      </Link>
+                    ))
+                  )}
                 </div>
-              </article>
+              </div>
 
-              <article className="page-card p-5">
-                <div className="flex items-center justify-between gap-2">
-                  <h3 className="text-sm font-semibold text-slate-900">Pending task requests</h3>
-                  <Link to="/tasks?view=requests" className="text-xs font-medium text-slate-700 underline">
-                    View all
-                  </Link>
-                </div>
-                <div className="mt-3 space-y-2.5">
-                  {pendingTaskRequests.length === 0 && <EmptyState text="No pending task requests." />}
-                  {pendingTaskRequests.map((task) => (
-                    <div key={task._id} className="space-y-2 rounded-lg border border-slate-100 p-3">
-                      <div>
-                        <Link to={`/tasks/${task._id}`} className="text-sm font-medium text-slate-900 hover:underline">
-                          {task.title}
-                        </Link>
-                        <p className="mt-1 text-xs text-slate-500">
-                          From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
-                        </p>
-                      </div>
-                      <div className="flex gap-2">
-                        <button
-                          type="button"
-                          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                          onClick={() => handleRequestAction(task._id, 'ACCEPT')}
-                        >
-                          Accept
-                        </button>
-                        <button
-                          type="button"
-                          className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                          onClick={() => handleRequestAction(task._id, 'REJECT')}
-                        >
-                          Reject
-                        </button>
-                      </div>
+              <div className="border-t border-slate-100 pt-3">
+                <p className="text-xs font-medium text-slate-500">
+                  {todaySchedule.length > 0 ? 'Today’s schedule' : 'Next on schedule'}
+                </p>
+                {todaySchedule.length > 0 ? (
+                  <div className="mt-2 space-y-2">
+                    {todaySchedule.slice(0, 3).map((event) => (
+                      <Link
+                        key={event._id}
+                        to={`/schedule?date=${todayKey}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-slate-900">{event.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">
+                          {eventTypeLabel(event.eventType)}
+                        </span>
+                      </Link>
+                    ))}
+                  </div>
+                ) : nextEvent ? (
+                  <Link
+                    to={`/schedule?date=${toISTDateKey(nextEvent.startAt)}`}
+                    className="mt-2 flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">{nextEvent.title}</p>
+                      <p className="text-xs text-slate-500">{formatISTDateTime(nextEvent.startAt)}</p>
                     </div>
-                  ))}
+                    <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">
+                      {eventTypeLabel(nextEvent.eventType)}
+                    </span>
+                  </Link>
+                ) : (
+                  <p className="mt-1.5 text-xs text-slate-500">No events scheduled.</p>
+                )}
+              </div>
+
+              <div className="border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-500">Upcoming reminders</p>
+                  <Link to="/reminders?tab=reminders" className="text-xs text-slate-600 underline">
+                    Manage
+                  </Link>
                 </div>
-              </article>
-            </div>
-          </div>
+                {upcomingReminders.length === 0 ? (
+                  <p className="mt-1.5 text-xs text-slate-500">No upcoming reminders.</p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    {upcomingReminders.slice(0, 3).map((reminder) => (
+                      <Link
+                        key={reminder._id}
+                        to="/reminders?tab=reminders"
+                        className="block rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                      >
+                        <p className="truncate text-sm font-medium text-slate-900">{reminder.title}</p>
+                        <p className="text-xs text-slate-500">{formatISTDateTime(reminder.remindAt)}</p>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </article>
+          </section>
 
           <article id="daily-submissions" className="page-card p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">Business Heads &amp; daily summary</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Business Heads</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  {bhRows.length === 1
-                    ? `Today’s summary: ${submittedDailyCount === 1 ? 'Submitted' : 'Pending'}`
-                    : `${submittedDailyCount}/${bhRows.length} submitted today`}
+                  Daily summaries submitted today: {submittedDailyCount}/{bhRows.length}
                 </p>
               </div>
-              <div className="flex flex-wrap gap-2">
-                <Link
-                  to="/business-heads?add=1"
-                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                >
-                  <UserPlus size={13} />
-                  Add Business Head
-                </Link>
-                <Link
-                  to="/business-heads"
-                  className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                >
-                  Manage all
-                </Link>
-              </div>
+              <Link to="/business-heads" className="text-xs font-medium text-slate-700 underline">
+                Manage Business Heads
+              </Link>
             </div>
 
             <div className="ins-table-scroll mt-4">
-              <table className="min-w-[40rem] w-full text-left text-sm">
+              <table className="min-w-[38rem] w-full text-left text-sm">
                 <thead className="text-xs text-slate-500">
                   <tr>
-                    <th className="pb-2 pr-3 font-medium">Business Head</th>
-                    <th className="pb-2 pr-3 font-medium">Active tasks</th>
+                    <th className="pb-2 pr-3 font-medium">Name</th>
+                    <th className="pb-2 pr-3 font-medium">Active</th>
                     <th className="pb-2 pr-3 font-medium">Overdue</th>
                     <th className="pb-2 pr-3 font-medium">Today’s summary</th>
                     <th className="pb-2 text-right font-medium">Action</th>
@@ -497,11 +394,7 @@ const DashboardPage = () => {
                           {row.activeTasks ?? 0}
                         </Link>
                       </td>
-                      <td
-                        className={`py-2.5 pr-3 font-medium ${
-                          row.overdueTasks > 0 ? 'text-red-700' : 'text-slate-600'
-                        }`}
-                      >
+                      <td className={`py-2.5 pr-3 font-medium ${row.overdueTasks > 0 ? 'text-red-700' : 'text-slate-600'}`}>
                         {row.overdueTasks ?? 0}
                       </td>
                       <td className="py-2.5 pr-3">
@@ -528,7 +421,12 @@ const DashboardPage = () => {
                             View summary
                           </button>
                         ) : (
-                          <span className="text-xs text-slate-400">Not submitted</span>
+                          <Link
+                            to={`/tasks?view=assigned&assignedTo=${row.user?.id}`}
+                            className="text-xs font-medium text-slate-600 underline"
+                          >
+                            View tasks
+                          </Link>
                         )}
                       </td>
                     </tr>
@@ -537,71 +435,144 @@ const DashboardPage = () => {
               </table>
             </div>
           </article>
-        </section>
-      )}
+        </>
+      ) : (
+        <>
+          <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <Link to="/tasks?view=today" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">Due today</p>
+              <p className="mt-2 text-2xl font-semibold text-slate-900">{pendingToday.length}</p>
+            </Link>
+            <Link to="/tasks?view=my" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">Open tasks</p>
+              <p className="mt-2 text-2xl font-semibold text-blue-700">{data.pendingTasksCount}</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {myStatus.PENDING ?? 0} pending · {myStatus.IN_PROGRESS ?? 0} active · {myStatus.DELAYED ?? 0} delayed
+              </p>
+            </Link>
+            <Link to="/tasks?view=overdue" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">Overdue</p>
+              <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
+            </Link>
+            <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
+              <p className="text-xs text-slate-500">Awaiting approval</p>
+              <p className="mt-2 text-2xl font-semibold text-emerald-700">{data.awaitingApprovalCount ?? 0}</p>
+            </Link>
+          </section>
 
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-900">Schedule &amp; Reminders module</h2>
-        <div className="grid gap-4 lg:grid-cols-2">
-          <article className="page-card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Today’s schedule</h3>
-              <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-700 underline">
-                Open calendar
-              </Link>
-            </div>
-            <div className="mt-4 space-y-2.5">
-              {todaySchedule.length === 0 && <EmptyState text="No events scheduled today." />}
-              {todaySchedule.map((event) => (
-                <Link
-                  key={event._id}
-                  to={`/schedule?date=${todayKey}`}
-                  className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="text-sm font-medium text-slate-900">{event.title}</p>
-                    <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600">
-                      {eventTypeLabel(event.eventType)}
-                    </span>
+          <section className="grid gap-4 lg:grid-cols-2">
+            <article className="page-card p-5">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold text-slate-900">My tasks today</h2>
+                <Link to="/tasks?view=sent_requests" className="text-xs font-medium text-slate-600 underline">
+                  Sent requests
+                </Link>
+              </div>
+              <div className="mt-3 space-y-2.5">
+                {pendingToday.length === 0 ? (
+                  <p className="rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
+                    No tasks due today.
+                  </p>
+                ) : (
+                  pendingToday.slice(0, 6).map((task) => (
+                    <Link
+                      key={task._id}
+                      to={`/tasks/${task._id}`}
+                      className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="truncate text-sm font-medium text-slate-900">{task.title}</p>
+                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${displayStatusClass(task)}`}>
+                          {displayTaskStatus(task)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {task.dueAt ? `Due ${formatISTDateTime(task.dueAt)}` : 'No due date'}
+                      </p>
+                    </Link>
+                  ))
+                )}
+              </div>
+            </article>
+
+            <article className="page-card space-y-4 p-5">
+              <div>
+                <div className="flex items-center justify-between gap-2">
+                  <h2 className="text-sm font-semibold text-slate-900">
+                    {todaySchedule.length > 0 ? 'Today’s schedule' : 'Next on schedule'}
+                  </h2>
+                  <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-600 underline">
+                    Open calendar
+                  </Link>
+                </div>
+                {todaySchedule.length > 0 ? (
+                  <div className="mt-2.5 space-y-2">
+                    {todaySchedule.slice(0, 3).map((event) => (
+                      <Link
+                        key={event._id}
+                        to={`/schedule?date=${todayKey}`}
+                        className="flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                      >
+                        <div className="min-w-0">
+                          <p className="truncate text-sm font-medium text-slate-900">{event.title}</p>
+                          <p className="text-xs text-slate-500">
+                            {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
+                          </p>
+                        </div>
+                        <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">
+                          {eventTypeLabel(event.eventType)}
+                        </span>
+                      </Link>
+                    ))}
                   </div>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
-                    {event.location ? ` · ${event.location}` : ''}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </article>
+                ) : nextEvent ? (
+                  <Link
+                    to={`/schedule?date=${toISTDateKey(nextEvent.startAt)}`}
+                    className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-slate-900">{nextEvent.title}</p>
+                      <p className="text-xs text-slate-500">{formatISTDateTime(nextEvent.startAt)}</p>
+                    </div>
+                    <span className="shrink-0 rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase text-slate-600">
+                      {eventTypeLabel(nextEvent.eventType)}
+                    </span>
+                  </Link>
+                ) : (
+                  <p className="mt-2 text-xs text-slate-500">No events scheduled.</p>
+                )}
+              </div>
 
-          <article className="page-card p-5">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-sm font-semibold text-slate-900">Upcoming reminders</h3>
-              <Link to="/reminders?tab=reminders" className="text-xs font-medium text-slate-700 underline">
-                Manage reminders
-              </Link>
-            </div>
-            <div className="mt-4 space-y-2.5">
-              {upcomingReminders.length === 0 && <EmptyState text="No upcoming reminders." />}
-              {upcomingReminders.map((reminder) => (
-                <Link
-                  key={reminder._id}
-                  to="/reminders?tab=reminders"
-                  className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-                >
-                  <p className="text-sm font-medium text-slate-900">{reminder.title}</p>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {formatISTDateTime(reminder.remindAt)}
-                    {reminder.taskId?.title ? ` · Task: ${reminder.taskId.title}` : ''}
-                    {reminder.eventId?.title ? ` · Event: ${reminder.eventId.title}` : ''}
-                  </p>
-                </Link>
-              ))}
-            </div>
-          </article>
-        </div>
-      </section>
+              <div className="border-t border-slate-100 pt-3">
+                <div className="flex items-center justify-between gap-2">
+                  <p className="text-xs font-medium text-slate-500">Upcoming reminders</p>
+                  <Link to="/reminders?tab=reminders" className="text-xs text-slate-600 underline">
+                    Manage
+                  </Link>
+                </div>
+                {upcomingReminders.length === 0 ? (
+                  <p className="mt-1.5 text-xs text-slate-500">No upcoming reminders.</p>
+                ) : (
+                  <div className="mt-2 space-y-2">
+                    {upcomingReminders.slice(0, 3).map((reminder) => (
+                      <Link
+                        key={reminder._id}
+                        to="/reminders?tab=reminders"
+                        className="block rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
+                      >
+                        <p className="truncate text-sm font-medium text-slate-900">{reminder.title}</p>
+                        <p className="text-xs text-slate-500">{formatISTDateTime(reminder.remindAt)}</p>
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </article>
+          </section>
 
-      {!isBoss && <DashboardDailySummary onSaved={loadDashboard} />}
+          <DashboardDailySummary onSaved={loadDashboard} />
+        </>
+      )}
 
       {selectedReportRow?.report ? (
         <div className="ins-modal-overlay bg-slate-900/40">
