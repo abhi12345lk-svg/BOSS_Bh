@@ -34,8 +34,8 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 px-4 py-6">
-      <div className="w-full max-w-md border border-slate-200 bg-white p-6">
+    <div className="ins-modal-overlay bg-slate-900/40">
+      <div className="ins-modal-panel">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">{titles[status] || 'Update status'}</h2>
@@ -55,7 +55,7 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
                 value={expectedAt}
                 onChange={(event) => setExpectedAt(event.target.value)}
                 required
-                className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field"
               />
             </label>
           )}
@@ -69,7 +69,7 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
               onChange={(event) => setRemark(event.target.value)}
               rows={4}
               required
-              className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="ins-field min-h-[6rem] resize-y"
               placeholder="Explain what is done, blocked, or planned next"
             />
           </label>
@@ -77,7 +77,7 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            className="ins-btn-primary ins-touch-btn disabled:opacity-60"
           >
             {submitting ? 'Saving…' : 'Save update'}
           </button>

@@ -81,8 +81,8 @@ const NewTaskModal = ({ open, onClose, onCreated }) => {
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 px-4 py-6">
-      <div className="max-h-full w-full max-w-xl overflow-y-auto border border-slate-200 bg-white p-6">
+    <div className="ins-modal-overlay bg-slate-900/40">
+      <div className="ins-modal-panel max-w-xl">
         <div className="flex items-start justify-between">
           <div>
             <h2 className="text-lg font-semibold text-slate-900">

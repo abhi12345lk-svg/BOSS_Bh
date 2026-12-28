@@ -87,8 +87,8 @@ const TaskReportsPage = () => {
           {isBoss && (
             <article className="page-card p-5">
               <h2 className="text-sm font-semibold text-slate-900">Employee-wise performance</h2>
-              <div className="mt-4 overflow-x-auto">
-                <table className="min-w-full text-left text-sm">
+              <div className="ins-table-scroll mt-4">
+                <table className="min-w-[36rem] w-full text-left text-sm">
                   <thead className="text-xs text-slate-500">
                     <tr>
                       <th className="pb-2 pr-4 font-medium">Employee</th>

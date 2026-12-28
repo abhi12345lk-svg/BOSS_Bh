@@ -8,12 +8,12 @@ import {
   BarChart3,
   LayoutDashboard,
   LogOut,
-  Menu,
   Settings,
   X,
 } from 'lucide-react';
 import api from '../api/axios';
 import BrandMark from './BrandMark';
+import MobileBottomNav from './MobileBottomNav';
 import { useAuth } from '../context/AuthContext';
 import { COMPANY } from '../config/company';
 import { panelLabel, roleLabel, uploadsBaseUrl } from '../utils/taskUi';
@@ -90,6 +90,15 @@ const AppLayout = () => {
     };
   }, [location.pathname]);
 
+  useEffect(() => {
+    document.body.classList.toggle('ins-scroll-lock', sidebarOpen);
+    return () => document.body.classList.remove('ins-scroll-lock');
+  }, [sidebarOpen]);
+
+  useEffect(() => {
+    setSidebarOpen(false);
+  }, [location.pathname]);
+
   const logoSrc = user?.companyLogo ? `${uploadsBaseUrl()}${user.companyLogo}` : '';
   const companyName = user?.companyName || COMPANY.name;
 
@@ -160,7 +169,7 @@ const AppLayout = () => {
             aria-label="Close menu"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="ins-sidebar relative z-50 h-full w-[17.5rem] shadow-2xl">
+          <aside className="ins-sidebar relative z-50 h-full w-[min(18rem,92vw)] max-w-sm shadow-2xl">
             <button
               type="button"
               className="absolute right-3 top-4 rounded-md p-1 text-slate-300 hover:bg-white/10"
@@ -175,22 +184,14 @@ const AppLayout = () => {
       )}
 
       <div className="lg:pl-[17.5rem]">
-        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-4 backdrop-blur-md sm:px-6">
+        <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-md pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
-              <button
-                type="button"
-                className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 lg:hidden"
-                onClick={() => setSidebarOpen(true)}
-                aria-label="Open sidebar"
-              >
-                <Menu size={20} />
-              </button>
               <div className="min-w-0">
-                <p className="text-xs font-medium uppercase tracking-[0.12em] text-slate-500">
+                <p className="truncate text-xs font-medium uppercase tracking-[0.12em] text-slate-500 lg:block">
                   {companyName}
                 </p>
-                <h1 className="truncate text-lg font-semibold tracking-tight text-slate-900">{pageTitle}</h1>
+                <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{pageTitle}</h1>
               </div>
             </div>
 
@@ -213,11 +214,13 @@ const AppLayout = () => {
           </div>
         </header>
 
-        <main className="px-4 py-6 sm:px-6 lg:px-8">
+        <main className="ins-main-with-bottom-nav px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
           <div className="mx-auto max-w-7xl">
             <Outlet />
           </div>
         </main>
+
+        <MobileBottomNav onOpenMenu={() => setSidebarOpen(true)} />
       </div>
     </div>
   );

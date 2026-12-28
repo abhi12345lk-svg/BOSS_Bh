@@ -171,9 +171,9 @@ const TaskDetailPage = () => {
         Back to tasks
       </Link>
 
-      <div className="grid gap-5 lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)]">
+      <div className="flex flex-col-reverse gap-5 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)]">
         <section className="space-y-5">
-          <article className="border border-slate-200 bg-white p-6">
+          <article className="border border-slate-200 bg-white p-4 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight text-slate-900">{task.title}</h1>
               <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
@@ -183,7 +183,7 @@ const TaskDetailPage = () => {
           </article>
 
           {(task.latestProgressRemark || task.completionNotes || task.adminFeedback) && (
-            <article className="border border-slate-200 bg-white p-6">
+            <article className="border border-slate-200 bg-white p-4 sm:p-6">
               <h2 className="text-sm font-semibold text-slate-900">Latest remarks</h2>
               <dl className="mt-4 space-y-3 text-sm">
                 {task.latestProgressRemark && (
@@ -208,7 +208,7 @@ const TaskDetailPage = () => {
             </article>
           )}
 
-          <article className="border border-slate-200 bg-white p-6">
+          <article className="border border-slate-200 bg-white p-4 sm:p-6">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-sm font-semibold text-slate-900">Attachments</h2>
               {task.status !== 'CANCELLED' && !task.isArchived && (
@@ -248,7 +248,7 @@ const TaskDetailPage = () => {
             </div>
           </article>
 
-          <article className="border border-slate-200 bg-white p-6">
+          <article className="border border-slate-200 bg-white p-4 sm:p-6">
             <h2 className="text-sm font-semibold text-slate-900">Remarks & comments</h2>
             <div className="mt-4 space-y-3">
               {comments.length === 0 && <p className="text-sm text-slate-500">No remarks yet.</p>}
@@ -288,7 +288,7 @@ const TaskDetailPage = () => {
         </section>
 
         <aside className="space-y-5">
-          <article className="border border-slate-200 bg-white p-5">
+          <article className="border border-slate-200 bg-white p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-slate-900">Actions</h2>
             <div className="mt-4 space-y-4">
               <TaskActions
@@ -354,7 +354,7 @@ const TaskDetailPage = () => {
             </div>
           </article>
 
-          <article className="border border-slate-200 bg-white p-5">
+          <article className="border border-slate-200 bg-white p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-slate-900">Task details</h2>
             <dl className="mt-4 space-y-3 text-sm">
               <div>
@@ -382,7 +382,7 @@ const TaskDetailPage = () => {
             </dl>
           </article>
 
-          <article className="border border-slate-200 bg-white p-5">
+          <article className="border border-slate-200 bg-white p-4 sm:p-5">
             <h2 className="text-sm font-semibold text-slate-900">History</h2>
             <ol className="mt-4 space-y-4 border-l border-slate-200 pl-4">
               {history.length === 0 && <p className="text-sm text-slate-500">No activity yet.</p>}

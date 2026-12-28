@@ -10,25 +10,25 @@ import { formatISTDateTime } from '../utils/dateUtils';
 import { displayStatusClass, displayTaskStatus, priorityClass } from '../utils/taskUi';
 
 const adminTabs = [
-  { id: 'all', label: 'All' },
-  { id: 'assigned', label: 'Assigned to employees' },
-  { id: 'personal', label: 'My personal' },
-  { id: 'today', label: 'Today' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'delayed', label: 'Delayed' },
-  { id: 'overdue', label: 'Overdue' },
-  { id: 'completed', label: 'Completed' },
-  { id: 'requests', label: 'Requests' },
+  { id: 'all', label: 'All', short: 'All' },
+  { id: 'assigned', label: 'Assigned to employees', short: 'Team' },
+  { id: 'personal', label: 'My personal', short: 'Personal' },
+  { id: 'today', label: 'Today', short: 'Today' },
+  { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
+  { id: 'delayed', label: 'Delayed', short: 'Delayed' },
+  { id: 'overdue', label: 'Overdue', short: 'Overdue' },
+  { id: 'completed', label: 'Completed', short: 'Done' },
+  { id: 'requests', label: 'Requests', short: 'Requests' },
 ];
 
 const employeeTabs = [
-  { id: 'my', label: 'My tasks' },
-  { id: 'today', label: 'Today' },
-  { id: 'upcoming', label: 'Upcoming' },
-  { id: 'pending', label: 'Pending' },
-  { id: 'delayed', label: 'Delayed' },
-  { id: 'overdue', label: 'Overdue' },
-  { id: 'completed', label: 'Completed' },
+  { id: 'my', label: 'My tasks', short: 'Mine' },
+  { id: 'today', label: 'Today', short: 'Today' },
+  { id: 'upcoming', label: 'Upcoming', short: 'Soon' },
+  { id: 'pending', label: 'Pending', short: 'Pending' },
+  { id: 'delayed', label: 'Delayed', short: 'Delayed' },
+  { id: 'overdue', label: 'Overdue', short: 'Overdue' },
+  { id: 'completed', label: 'Completed', short: 'Done' },
 ];
 
 const TasksPage = () => {
@@ -133,13 +133,13 @@ const TasksPage = () => {
         <button
           type="button"
           onClick={() => setModalOpen(true)}
-          className="bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+          className="ins-touch-btn w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
           {isBoss ? 'New task / assignment' : 'New personal task'}
         </button>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="ins-tab-scroll -mx-1 px-1">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -150,11 +150,10 @@ const TasksPage = () => {
                 { replace: true }
               )
             }
-            className={`border px-3 py-1.5 text-sm ${
-              activeTab === tab.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
-            }`}
+            className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
           >
-            {tab.label}
+            <span className="sm:hidden">{tab.short}</span>
+            <span className="hidden sm:inline">{tab.label}</span>
           </button>
         ))}
       </div>
@@ -163,7 +162,7 @@ const TasksPage = () => {
         value={search}
         onChange={(event) => setSearch(event.target.value)}
         placeholder="Search tasks"
-        className="w-full border border-slate-300 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900 sm:max-w-sm"
+        className="ins-field sm:max-w-sm"
       />
 
       <div className="space-y-3">
@@ -199,15 +198,18 @@ const TasksPage = () => {
                     {formatISTDateTime(task.dueAt)}
                   </p>
                 </div>
-                <TaskActions
-                  task={task}
-                  user={user}
-                  isBoss={isBoss}
-                  onStatusPrompt={openStatusPrompt}
-                  onCancel={handleCancel}
-                  onRequestAction={handleRequestAction}
-                  compact
-                />
+                <div className="w-full border-t border-slate-100 pt-3 lg:w-auto lg:border-0 lg:pt-0">
+                  <TaskActions
+                    task={task}
+                    user={user}
+                    isBoss={isBoss}
+                    onStatusPrompt={openStatusPrompt}
+                    onCancel={handleCancel}
+                    onRequestAction={handleRequestAction}
+                    compact
+                    mobileGrid
+                  />
+                </div>
               </div>
             </article>
           ))}

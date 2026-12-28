@@ -80,7 +80,18 @@ const LoginPage = () => {
   };
 
   return (
-    <div className="min-h-screen lg:grid lg:grid-cols-2">
+    <div className="min-h-dvh lg:grid lg:min-h-screen lg:grid-cols-2">
+      <section className="ins-hero relative overflow-hidden px-5 py-6 text-white lg:hidden">
+        <div className="ins-hero-grid absolute inset-0" aria-hidden />
+        <div className="relative flex items-start gap-3">
+          <BrandMark />
+          <div className="min-w-0">
+            <p className="text-base font-semibold">{COMPANY.name}</p>
+            <p className="mt-1 text-xs leading-relaxed text-slate-300">{LOGIN_COPY.heroTitle}</p>
+          </div>
+        </div>
+      </section>
+
       <section className="ins-hero relative hidden overflow-hidden px-12 py-14 text-white lg:flex lg:flex-col lg:justify-between">
         <div className="ins-hero-grid absolute inset-0" aria-hidden />
 
@@ -102,18 +113,11 @@ const LoginPage = () => {
         <p className="relative text-sm text-slate-400">{COMPANY.locationLine}</p>
       </section>
 
-      <section className="flex min-h-screen items-center justify-center border-slate-200 bg-white px-6 py-12 lg:border-l">
-        <div className="ins-login-panel">
-          <div className="lg:hidden">
-            <div className="flex items-center gap-3">
-              <BrandMark />
-              <p className="text-base font-semibold text-slate-900">{COMPANY.name}</p>
-            </div>
-          </div>
-
-          <div className="mt-8 lg:mt-0">
-            <p className="text-sm font-medium text-slate-600">{COMPANY.name}</p>
-            <h2 className="mt-1 text-2xl font-semibold tracking-tight text-slate-900">
+      <section className="flex flex-1 items-center justify-center border-slate-200 bg-white px-4 py-8 ins-safe-bottom sm:px-6 sm:py-12 lg:min-h-screen lg:border-l">
+        <div className="ins-login-panel w-full max-w-md">
+          <div className="lg:mt-0">
+            <p className="hidden text-sm font-medium text-slate-600 lg:block">{COMPANY.name}</p>
+            <h2 className="mt-0 text-xl font-semibold tracking-tight text-slate-900 sm:text-2xl lg:mt-1">
               {LOGIN_COPY.formTitle}
             </h2>
             <p className="mt-2 text-sm text-slate-500">{LOGIN_COPY.formSubtitle}</p>
@@ -187,8 +191,8 @@ const LoginPage = () => {
       </section>
 
       {forgotOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 px-4 backdrop-blur-[2px]">
-          <div className="ins-card w-full max-w-md p-6 text-slate-900">
+        <div className="ins-modal-overlay bg-slate-900/55 backdrop-blur-[2px]">
+          <div className="ins-modal-panel ins-card max-w-md border-0 p-5 text-slate-900 sm:border sm:p-6">
             <div className="flex items-start justify-between">
               <div>
                 <h2 className="text-lg font-semibold">Forgot password</h2>
