@@ -14,33 +14,33 @@ const ScheduleMonthCalendar = ({ monthKey, selectedDate, busyDates, onMonthChang
   const cells = buildMonthCalendarCells(monthKey);
 
   return (
-    <div className="ins-schedule-calendar">
+    <div className="ins-schedule-calendar ins-schedule-calendar-compact">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
           aria-label="Previous month"
           onClick={() => onMonthChange(shiftMonthKey(monthKey, -1))}
-          className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
         >
-          <ChevronLeft size={18} />
+          <ChevronLeft size={17} />
         </button>
-        <h2 className="text-sm font-semibold text-slate-900 sm:text-base">{formatMonthTitle(monthKey)}</h2>
+        <h2 className="text-base font-semibold text-slate-900">{formatMonthTitle(monthKey)}</h2>
         <button
           type="button"
           aria-label="Next month"
           onClick={() => onMonthChange(shiftMonthKey(monthKey, 1))}
-          className="rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
+          className="rounded-md border border-slate-200 p-1.5 text-slate-600 hover:bg-slate-50"
         >
-          <ChevronRight size={18} />
+          <ChevronRight size={17} />
         </button>
       </div>
 
-      <p className="mt-2 text-center text-xs text-slate-500">IST · click a day to manage agenda</p>
+      <p className="mt-1.5 text-center text-[11px] text-slate-500">IST · click a day for agenda</p>
 
-      <div className="mt-4 grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500">
+      <div className="mt-3 grid grid-cols-7 gap-1 text-center text-xs font-medium text-slate-500">
         {weekdays.map((label) => (
-          <div key={label} className="py-1">
-            {label}
+          <div key={label} className="py-0.5">
+            {label.slice(0, 3)}
           </div>
         ))}
       </div>

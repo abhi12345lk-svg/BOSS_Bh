@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
+import DashboardDailySummary from '../components/DashboardDailySummary';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, formatISTTime } from '../utils/dateUtils';
 import { priorityClass, statusClass, statusLabel } from '../utils/taskUi';
@@ -119,15 +120,10 @@ const DashboardPage = () => {
         <article className="page-card p-4">
           <p className="text-xs text-slate-500">{isBoss ? 'Employee daily logs' : 'My daily summary'}</p>
           {isBoss ? (
-            <>
-              <p className="mt-2 text-xl font-semibold">
-                {(data.bossOverview?.employeeDaily || []).filter((row) => row.submitted).length}/
-                {(data.bossOverview?.employeeDaily || []).length}
-              </p>
-              <Link to="/reports?tab=daily" className="mt-2 inline-block text-xs text-slate-600 underline">
-                Open daily reports
-              </Link>
-            </>
+            <p className="mt-2 text-xl font-semibold">
+              {(data.bossOverview?.employeeDaily || []).filter((row) => row.submitted).length}/
+              {(data.bossOverview?.employeeDaily || []).length}
+            </p>
           ) : (
             <p className="mt-2 text-xl font-semibold capitalize">{data.todayReportStatus}</p>
           )}
@@ -199,8 +195,8 @@ const DashboardPage = () => {
                   </Link>
                 ))}
               </div>
-              <Link to="/reports" className="mt-3 inline-block text-sm text-slate-900 underline">
-                Open reports
+              <Link to="/tasks?view=assigned" className="mt-3 inline-block text-sm text-slate-900 underline">
+                View team tasks
               </Link>
             </article>
 
@@ -315,6 +311,8 @@ const DashboardPage = () => {
           </article>
         </section>
       )}
+
+      {!isBoss && <DashboardDailySummary onSaved={loadDashboard} />}
     </div>
   );
 };

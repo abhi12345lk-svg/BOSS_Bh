@@ -18,7 +18,7 @@ import { userIdOf } from '../utils/taskUi';
 
 const TIMELINE_START = 8 * 60;
 const TIMELINE_END = 20 * 60;
-const HOUR_HEIGHT = 52;
+const HOUR_HEIGHT = 40;
 
 const typeClass = (eventType) =>
   ({
@@ -180,34 +180,33 @@ const SchedulePage = () => {
   const timelineHeight = ((TIMELINE_END - TIMELINE_START) / 60) * HOUR_HEIGHT;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+    <div className="space-y-3">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Schedule</h1>
-          <p className="mt-1 max-w-xl text-sm text-slate-500">
-            Calendar and day agenda for {isBoss ? 'Admin' : 'Employee'} — add meetings, calls, and personal blocks in
-            IST. Shared view shows only non-private items from {otherRoleLabel}.
+          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Schedule</h1>
+          <p className="mt-0.5 hidden max-w-md text-xs text-slate-500 sm:block">
+            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared = non-private {otherRoleLabel} items
           </p>
         </div>
         {canManageOwn && (
           <button
             type="button"
             onClick={openCreate}
-            className="inline-flex items-center justify-center gap-2 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800"
+            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 sm:text-sm"
           >
-            <CalendarPlus size={16} />
+            <CalendarPlus size={15} />
             Add item
           </button>
         )}
       </div>
 
-      <div className="grid gap-4 lg:grid-cols-2 lg:items-start">
-        <section className="page-card p-4 lg:sticky lg:top-4">
-          <div className="mb-4 flex flex-wrap gap-2">
+      <div className="grid gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
+        <section className="page-card p-4 lg:sticky lg:top-4 lg:self-start">
+          <div className="mb-2 flex flex-wrap gap-1.5">
             <button
               type="button"
               onClick={() => setView('own')}
-              className={`rounded-lg border px-3 py-1.5 text-sm ${
+              className={`rounded-md border px-2 py-1 text-xs ${
                 view === 'own' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
             >
@@ -216,7 +215,7 @@ const SchedulePage = () => {
             <button
               type="button"
               onClick={() => setView('other')}
-              className={`rounded-lg border px-3 py-1.5 text-sm ${
+              className={`rounded-md border px-2 py-1 text-xs ${
                 view === 'other' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
             >
@@ -232,17 +231,14 @@ const SchedulePage = () => {
             onSelectDate={handleSelectDate}
           />
 
-          <div className="mt-4 rounded-lg border border-slate-100 bg-slate-50 p-3 text-xs text-slate-600">
-            <p>
-              <span className="font-medium text-slate-800">{busyDates.length}</span> day(s) with items this month.
-            </p>
-            <p className="mt-1">Dots mark days with events. Select a day to edit on the right panel.</p>
-          </div>
+          <p className="mt-2 text-[10px] leading-snug text-slate-500">
+            <span className="font-medium text-slate-700">{busyDates.length}</span> busy day(s) · blue dot = has events
+          </p>
         </section>
 
-        <section className="space-y-4">
+        <section className="space-y-3 min-w-0">
           {desktopFormOpen && canManageOwn ? (
-            <div className="page-card hidden p-5 lg:block">
+            <div className="page-card hidden p-4 lg:block">
               <PanelHeader
                 title={editing ? 'Edit schedule item' : 'New schedule item'}
                 subtitle={`${formatISTDate(date)} · IST`}
@@ -262,7 +258,7 @@ const SchedulePage = () => {
             </div>
           ) : null}
 
-          <div className={`page-card p-4 ${desktopFormOpen ? 'lg:hidden' : ''}`}>
+          <div className={`page-card p-3 sm:p-4 ${desktopFormOpen ? 'lg:hidden' : ''}`}>
             <PanelHeader
               title={formatISTDate(date)}
               subtitle={
@@ -408,14 +404,14 @@ const PanelHeader = ({ title, subtitle, onClose }) => (
 );
 
 const EmptyDayState = ({ canManage, onAdd }) => (
-  <div className="mt-6 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-10 text-center">
+  <div className="mt-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center">
     <p className="text-sm font-medium text-slate-800">No items on this day</p>
-    <p className="mt-1 text-xs text-slate-500">Pick another date or add a meeting, call, or task block.</p>
+    <p className="mt-0.5 text-xs text-slate-500">Select another date or add a block.</p>
     {canManage ? (
       <button
         type="button"
         onClick={onAdd}
-        className="mt-4 rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
+        className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:text-sm"
       >
         Add schedule item
       </button>

@@ -1,5 +1,5 @@
 import { NavLink, useLocation } from 'react-router-dom';
-import { CalendarDays, CheckSquare, ClipboardList, LayoutDashboard, Menu } from 'lucide-react';
+import { Bell, CalendarDays, CheckSquare, LayoutDashboard, Menu } from 'lucide-react';
 
 const MobileBottomNav = ({ onOpenMenu }) => {
   const location = useLocation();
@@ -7,18 +7,11 @@ const MobileBottomNav = ({ onOpenMenu }) => {
     { to: '/dashboard', label: 'Home', icon: LayoutDashboard },
     { to: '/tasks', label: 'Tasks', icon: CheckSquare },
     { to: '/schedule', label: 'Schedule', icon: CalendarDays },
-    { to: '/reports', label: 'Reports', icon: ClipboardList },
+    { to: '/reminders', label: 'Alerts', icon: Bell },
   ];
 
   const isActive = (to) => {
     if (to === '/tasks') return location.pathname.startsWith('/tasks');
-    if (to === '/reports') {
-      return (
-        location.pathname.startsWith('/reports') ||
-        location.pathname.startsWith('/daily-reports') ||
-        location.pathname.startsWith('/task-reports')
-      );
-    }
     return location.pathname === to || location.pathname.startsWith(`${to}/`);
   };
 
@@ -37,7 +30,7 @@ const MobileBottomNav = ({ onOpenMenu }) => {
       <button
         type="button"
         className={`ins-bottom-nav-item ${
-          ['/settings', '/reminders'].some((path) => location.pathname.startsWith(path))
+          location.pathname.startsWith('/settings')
             ? 'ins-bottom-nav-item-active'
             : ''
         }`}
