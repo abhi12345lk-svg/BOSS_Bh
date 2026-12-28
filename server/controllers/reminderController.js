@@ -28,6 +28,10 @@ const resolveOwnerId = async (req) => {
 };
 
 const assertLinkedResources = async (user, taskId, eventId) => {
+  if (taskId && eventId) {
+    return { error: 'Link a reminder to either a task or an event, not both', status: 400 };
+  }
+
   if (taskId) {
     const task = await Task.findById(taskId);
     if (!task) return { error: 'Linked task was not found', status: 400 };
@@ -110,7 +114,10 @@ const createReminder = async (req, res) => {
 
     const remindAt = await computeRemindAt(req.body);
     if (!remindAt) {
-      return res.status(400).json({ message: 'A valid reminder time is required' });
+      return res.status(400).json({ message: 'A valid reminder time is required (linked item must have a date for relative presets)' });
+    }
+    if (remindAt <= new Date()) {
+      return res.status(400).json({ message: 'Reminder time must be in the future (IST)' });
     }
 
     const reminder = await Reminder.create({
@@ -165,6 +172,9 @@ const updateReminder = async (req, res) => {
       if (!remindAt) {
         return res.status(400).json({ message: 'A valid reminder time is required' });
       }
+      if (remindAt <= new Date()) {
+        return res.status(400).json({ message: 'Reminder time must be in the future (IST)' });
+      }
       reminder.remindAt = remindAt;
       reminder.isSent = false;
     }
@@ -173,7 +183,11 @@ const updateReminder = async (req, res) => {
       if (req.user.role !== 'BOSS') {
         return res.status(403).json({ message: 'You can manage only your own reminders' });
       }
-      reminder.userId = req.body.userId;
+      const nextOwner = await User.findOne({ _id: req.body.userId, isActive: true });
+      if (!nextOwner) {
+        return res.status(400).json({ message: 'Reminder owner was not found' });
+      }
+      reminder.userId = nextOwner._id;
     }
 
     await reminder.save();

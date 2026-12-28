@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Download, Paperclip } from 'lucide-react';
+import { Download, Paperclip, Pencil } from 'lucide-react';
 import api from '../api/axios';
+import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
@@ -31,6 +32,7 @@ const TaskDetailPage = () => {
   const [adminFeedback, setAdminFeedback] = useState('');
   const [statusModal, setStatusModal] = useState({ open: false, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [editOpen, setEditOpen] = useState(false);
 
   const applyDetail = (data) => {
     setTask(data.task);
@@ -55,10 +57,13 @@ const TaskDetailPage = () => {
   }, [id]);
 
   const currentUserId = userIdOf(user);
-  const isAssignee = userIdOf(task?.assignedTo) === currentUserId;
   const isSelfPersonal =
     userIdOf(task?.assignedBy) === currentUserId && userIdOf(task?.assignedTo) === currentUserId;
-  const pendingRequest = Boolean(task?.isRequest && task?.requestStatus === 'PENDING');
+  const canEditTask =
+    task &&
+    !task.isArchived &&
+    !['CANCELLED', 'REVIEWED'].includes(task.status) &&
+    (isBoss || isSelfPersonal);
   const openStatusPrompt = (_targetTask, status) => {
     if (isBoss && isSelfPersonal && status !== 'DELAYED') {
       patchStatus({ status });
@@ -72,6 +77,7 @@ const TaskDetailPage = () => {
     try {
       await api.patch(`/tasks/${id}/status`, payload);
       await loadTask();
+      window.dispatchEvent(new Event('workdesk:notifications'));
       setStatusModal({ open: false, status: '' });
       toast.success('Task updated');
     } catch (error) {
@@ -106,9 +112,11 @@ const TaskDetailPage = () => {
   };
 
   const handleCancel = async () => {
+    if (!window.confirm(`Cancel "${task.title}"?`)) return;
     try {
       await api.patch(`/tasks/${id}/cancel`);
       await loadTask();
+      window.dispatchEvent(new Event('workdesk:notifications'));
       toast.success('Task cancelled');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to cancel task');
@@ -119,6 +127,7 @@ const TaskDetailPage = () => {
     try {
       await api.patch(`/tasks/${id}/request-action`, { action });
       await loadTask();
+      window.dispatchEvent(new Event('workdesk:notifications'));
       toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update request');
@@ -180,10 +189,26 @@ const TaskDetailPage = () => {
       <div className="flex flex-col gap-5 max-lg:flex-col-reverse lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)]">
         <section className="space-y-5">
           <article className="border border-slate-200 bg-white p-4 sm:p-6">
-            <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-xl font-semibold tracking-tight text-slate-900">{task.title}</h1>
-              <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
-              <span className={`border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>{displayTaskStatus(task)}</span>
+            <div className="flex flex-wrap items-start justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <h1 className="text-xl font-semibold tracking-tight text-slate-900">{task.title}</h1>
+                <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
+                  {task.priority}
+                </span>
+                <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
+                  {displayTaskStatus(task)}
+                </span>
+              </div>
+              {canEditTask ? (
+                <button
+                  type="button"
+                  onClick={() => setEditOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  <Pencil size={13} />
+                  Edit task
+                </button>
+              ) : null}
             </div>
             <p className="mt-4 whitespace-pre-wrap text-sm text-slate-600">{task.description || 'No description'}</p>
           </article>
@@ -210,7 +235,13 @@ const TaskDetailPage = () => {
                     <dd className="mt-1 text-slate-700">{task.adminFeedback}</dd>
                   </div>
                 )}
-              </dl>
+                {task.revisedDueStatus && task.revisedDueStatus !== 'NONE' && (
+                <div>
+                  <dt className="text-xs text-slate-500">Deadline revision</dt>
+                  <dd className="mt-1 text-slate-900 capitalize">{task.revisedDueStatus.toLowerCase()}</dd>
+                </div>
+              )}
+            </dl>
             </article>
           )}
 
@@ -272,23 +303,27 @@ const TaskDetailPage = () => {
                 </div>
               ))}
             </div>
-            <form className="mt-4 space-y-3" onSubmit={handleComment}>
-              <textarea
-                value={comment}
-                onChange={(event) => setComment(event.target.value)}
-                rows={3}
-                className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-                placeholder="Add a note or instruction"
-                required
-              />
-              <button
-                type="submit"
-                disabled={postingComment}
-                className="bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-60"
-              >
-                {postingComment ? 'Posting…' : 'Add comment'}
-              </button>
-            </form>
+            {task.status !== 'CANCELLED' && !task.isArchived ? (
+              <form className="mt-4 space-y-3" onSubmit={handleComment}>
+                <textarea
+                  value={comment}
+                  onChange={(event) => setComment(event.target.value)}
+                  rows={3}
+                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  placeholder="Add a note or instruction"
+                  required
+                />
+                <button
+                  type="submit"
+                  disabled={postingComment}
+                  className="rounded-md bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {postingComment ? 'Posting…' : 'Add comment'}
+                </button>
+              </form>
+            ) : (
+              <p className="mt-4 text-xs text-slate-400">Comments are closed on cancelled tasks.</p>
+            )}
           </article>
         </section>
 
@@ -335,25 +370,45 @@ const TaskDetailPage = () => {
 
               {isBoss && task.revisedDueStatus === 'PENDING' && (
                 <div className="space-y-3 border-t border-slate-100 pt-4">
-                  <p className="text-sm text-slate-700">
-                    Revised due: {formatISTDateTime(task.revisedDueAt)}
+                  <p className="text-sm font-medium text-slate-800">
+                    Proposed deadline: {formatISTDateTime(task.revisedDueAt)}
                   </p>
-                  <p className="text-xs text-slate-500">{task.revisedDueReason}</p>
+                  {task.revisedDueReason ? (
+                    <p className="text-xs text-slate-500">{task.revisedDueReason}</p>
+                  ) : null}
+                  {task.status !== 'COMPLETED' ? (
+                    <label className="block">
+                      <span className="mb-1.5 block text-xs text-slate-500">Admin feedback (optional)</span>
+                      <textarea
+                        value={adminFeedback}
+                        onChange={(event) => setAdminFeedback(event.target.value)}
+                        rows={2}
+                        className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                      />
+                    </label>
+                  ) : null}
                   <button
                     type="button"
                     onClick={() => handleRevisedDue('APPROVE')}
-                    className="w-full bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800"
+                    className="w-full rounded-md bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800"
                   >
                     Approve new deadline
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRevisedDue('REJECT')}
-                    className="w-full border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                    className="w-full rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                   >
                     Reject revision
                   </button>
                 </div>
+              )}
+
+              {task.status === 'REVIEWED' && (
+                <p className="text-xs text-emerald-700">This task is completed and approved.</p>
+              )}
+              {task.status === 'CANCELLED' && (
+                <p className="text-xs text-slate-500">This task has been cancelled.</p>
               )}
 
             </div>
@@ -384,6 +439,12 @@ const TaskDetailPage = () => {
                   <dd className="mt-1 text-slate-900">{formatISTDateTime(task.expectedCompletionAt)}</dd>
                 </div>
               )}
+              {task.revisedDueStatus && task.revisedDueStatus !== 'NONE' && (
+                <div>
+                  <dt className="text-xs text-slate-500">Deadline revision</dt>
+                  <dd className="mt-1 text-slate-900 capitalize">{task.revisedDueStatus.toLowerCase()}</dd>
+                </div>
+              )}
             </dl>
           </article>
 
@@ -411,6 +472,12 @@ const TaskDetailPage = () => {
         submitting={statusSubmitting}
         onClose={() => setStatusModal({ open: false, status: '' })}
         onSubmit={patchStatus}
+      />
+      <NewTaskModal
+        open={editOpen}
+        editTask={task}
+        onClose={() => setEditOpen(false)}
+        onCreated={loadTask}
       />
     </div>
   );

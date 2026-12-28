@@ -71,7 +71,7 @@ const TaskActions = ({
         </button>
       )}
 
-      {(isBoss || isSelfPersonal || isPendingOwnRequest) && (
+      {(isBoss || isSelfPersonal || isPendingOwnRequest) && task.status !== 'REVIEWED' && (
         <button type="button" className={buttonClass} onClick={() => onCancel(task)}>
           Cancel
         </button>

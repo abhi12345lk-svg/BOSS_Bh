@@ -19,6 +19,8 @@ const LoginPage = () => {
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState('');
   const [resetToken, setResetToken] = useState('');
+  const [resetNewPassword, setResetNewPassword] = useState('');
+  const [resettingPassword, setResettingPassword] = useState(false);
 
   if (!loading && isAuthenticated) {
     return <Navigate to="/dashboard" replace />;
@@ -76,6 +78,28 @@ const LoginPage = () => {
       toast.error(error.response?.data?.message || 'Unable to start password reset');
     } finally {
       setForgotSubmitting(false);
+    }
+  };
+
+  const handleResetPassword = async (event) => {
+    event.preventDefault();
+    setResettingPassword(true);
+    try {
+      const { data } = await api.post('/auth/reset-password', {
+        token: resetToken,
+        newPassword: resetNewPassword,
+      });
+      toast.success(data.message || 'Password reset successfully');
+      setPassword(resetNewPassword);
+      setLoginId(forgotEmail);
+      setResetToken('');
+      setResetNewPassword('');
+      setResetMessage('');
+      setForgotOpen(false);
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to reset password');
+    } finally {
+      setResettingPassword(false);
     }
   };
 
@@ -226,9 +250,25 @@ const LoginPage = () => {
 
             {resetMessage && <p className="mt-4 text-sm text-slate-600">{resetMessage}</p>}
             {resetToken && (
-              <p className="mt-2 break-all rounded-lg border border-slate-200 bg-slate-50 p-3 text-xs text-slate-700">
-                Reset token: {resetToken}
-              </p>
+              <form className="mt-4 space-y-3 border-t border-slate-100 pt-4" onSubmit={handleResetPassword}>
+                <p className="break-all rounded-lg border border-slate-200 bg-slate-50 p-2.5 text-[11px] text-slate-600">
+                  Token: {resetToken}
+                </p>
+                <label className="block">
+                  <span className="mb-1.5 block text-sm font-medium text-slate-700">New password</span>
+                  <input
+                    type="password"
+                    minLength={6}
+                    value={resetNewPassword}
+                    onChange={(event) => setResetNewPassword(event.target.value)}
+                    className="ins-field"
+                    required
+                  />
+                </label>
+                <button type="submit" disabled={resettingPassword} className="ins-btn-primary">
+                  {resettingPassword ? 'Resetting…' : 'Set new password'}
+                </button>
+              </form>
             )}
           </div>
         </div>

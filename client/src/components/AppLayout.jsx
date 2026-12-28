@@ -205,11 +205,13 @@ const AppLayout = () => {
                 type="button"
                 className="relative rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50"
                 aria-label="Notifications"
-                onClick={() => navigate('/reminders')}
+                onClick={() => navigate('/reminders?tab=notifications')}
               >
                 <Bell size={18} />
                 {unreadCount > 0 ? (
-                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500 ring-2 ring-white" />
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-white">
+                    {unreadCount > 9 ? '9+' : unreadCount}
+                  </span>
                 ) : null}
               </button>
             </div>

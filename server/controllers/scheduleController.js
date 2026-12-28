@@ -14,11 +14,11 @@ const serializeEvent = (event) => {
   return { ...plain, id: plain._id };
 };
 
-const getOtherUser = async (currentUser) =>
-  User.findOne({
+const getOtherUsers = async (currentUser) =>
+  User.find({
     role: currentUser.role === 'BOSS' ? 'BUSINESS_HEAD' : 'BOSS',
     isActive: true,
-  });
+  }).select('_id name');
 
 const canManageEvent = (user, event) => {
   if (idsEqual(event.userId, user._id)) return true;
@@ -48,11 +48,11 @@ const buildViewFilter = async (req, view) => {
   const filter = {};
 
   if (view === 'other') {
-    const otherUser = await getOtherUser(req.user);
-    if (!otherUser) {
+    const otherUsers = await getOtherUsers(req.user);
+    if (!otherUsers.length) {
       return { empty: true };
     }
-    filter.userId = otherUser._id;
+    filter.userId = { $in: otherUsers.map((user) => user._id) };
     filter.isPrivate = false;
   } else {
     filter.userId = req.user._id;
@@ -65,6 +65,23 @@ const listSchedule = async (req, res) => {
   try {
     const view = String(req.query.view || 'own').toLowerCase();
     const monthKey = String(req.query.month || '');
+
+    if (req.query.upcoming === 'true') {
+      const viewResult = await buildViewFilter(req, view);
+      if (viewResult.empty) {
+        return res.json({ view, events: [] });
+      }
+      const events = await populateEvent(
+        ScheduleEvent.find({
+          ...viewResult.filter,
+          endAt: { $gte: new Date() },
+        }).sort({ startAt: 1 }).limit(100)
+      );
+      return res.json({
+        view: view === 'other' ? 'other' : 'own',
+        events: events.map(serializeEvent),
+      });
+    }
 
     if (monthKey) {
       if (!/^\d{4}-\d{2}$/.test(monthKey)) {
@@ -163,6 +180,27 @@ const createScheduleEvent = async (req, res) => {
     }
     if (end <= start) {
       return res.status(400).json({ message: 'End time must be after start time' });
+    }
+
+    const normalizedPreset = String(reminderPreset || 'none').toLowerCase();
+    if (normalizedPreset === 'custom') {
+      const customDate = parseDate(customRemindAt);
+      if (!customDate) {
+        return res.status(400).json({ message: 'Select a valid custom reminder date & time' });
+      }
+      if (customDate <= new Date()) {
+        return res.status(400).json({ message: 'Reminder time must be in the future (IST)' });
+      }
+    } else if (normalizedPreset !== 'none') {
+      const computed = resolveReminderAt({
+        reminderPreset: normalizedPreset,
+        customRemindAt,
+        dueAt: start,
+        startAt: start,
+      });
+      if (!computed || computed <= new Date()) {
+        return res.status(400).json({ message: 'Reminder time has already passed. Pick a shorter offset or custom time.' });
+      }
     }
 
     const event = await ScheduleEvent.create({

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { CalendarPlus, Lock, Pencil, Trash2 } from 'lucide-react';
 import api from '../api/axios';
@@ -16,9 +17,9 @@ import {
 } from '../utils/dateUtils';
 import { userIdOf } from '../utils/taskUi';
 
-const TIMELINE_START = 8 * 60;
-const TIMELINE_END = 20 * 60;
-const HOUR_HEIGHT = 40;
+const DEFAULT_START = 8 * 60;
+const DEFAULT_END = 20 * 60;
+const HOUR_HEIGHT = 44;
 
 const typeClass = (eventType) =>
   ({
@@ -38,11 +39,39 @@ const typeLabel = (eventType) =>
     PERSONAL: 'Personal',
   }[eventType] || eventType);
 
+const isValidDateKey = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+
+const layoutOverlaps = (items) => {
+  const sorted = [...items].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
+  const columns = [];
+  const placed = sorted.map((item) => {
+    let col = columns.findIndex((endMin) => endMin <= item.startMin);
+    if (col === -1) {
+      col = columns.length;
+      columns.push(item.endMin);
+    } else {
+      columns[col] = item.endMin;
+    }
+    return { ...item, col };
+  });
+  const totalCols = Math.max(columns.length, 1);
+  return placed.map((item) => ({ ...item, totalCols }));
+};
+
 const SchedulePage = () => {
   const { user, isBoss } = useAuth();
-  const [date, setDate] = useState(toISTDateKey());
-  const [monthKey, setMonthKey] = useState(monthKeyFromDateKey(toISTDateKey()));
-  const [view, setView] = useState('own');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const todayKey = toISTDateKey();
+  const paramDate = searchParams.get('date');
+  const paramView = searchParams.get('view');
+
+  const initialDate = isValidDateKey(paramDate) ? paramDate : todayKey;
+  const initialView = paramView === 'other' ? 'other' : 'own';
+
+  const [date, setDate] = useState(initialDate);
+  const [monthKey, setMonthKey] = useState(monthKeyFromDateKey(initialDate));
+  const [view, setView] = useState(initialView);
+  const [typeFilter, setTypeFilter] = useState('ALL');
   const [events, setEvents] = useState([]);
   const [busyDates, setBusyDates] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -51,8 +80,30 @@ const SchedulePage = () => {
   const [desktopFormOpen, setDesktopFormOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState(null);
 
-  const canManageOwn = view === 'own';
-  const otherRoleLabel = isBoss ? 'Employee' : 'Admin';
+  const canAddOwn = view === 'own';
+  const otherRoleLabel = isBoss ? 'Business Head' : 'Admin';
+
+  const syncUrl = (nextDate, nextView) => {
+    const params = {};
+    if (nextDate && nextDate !== todayKey) params.date = nextDate;
+    if (nextView === 'other') params.view = 'other';
+    setSearchParams(params, { replace: true });
+  };
+
+  useEffect(() => {
+    if (isValidDateKey(paramDate) && paramDate !== date) {
+      setDate(paramDate);
+      setMonthKey(monthKeyFromDateKey(paramDate));
+      setSelectedEventId(null);
+    }
+    const nextView = paramView === 'other' ? 'other' : 'own';
+    if (nextView !== view) {
+      setView(nextView);
+      setSelectedEventId(null);
+      setDesktopFormOpen(false);
+      setEditing(null);
+    }
+  }, [paramDate, paramView]);
 
   const loadMonthMarkers = async () => {
     try {
@@ -67,10 +118,13 @@ const SchedulePage = () => {
     setLoading(true);
     try {
       const { data } = await api.get('/schedule', { params: { date, view } });
-      setEvents(data.events || []);
-      if (!selectedEventId && data.events?.length) {
-        setSelectedEventId(data.events[0]._id);
-      }
+      const loaded = data.events || [];
+      setEvents(loaded);
+      setSelectedEventId((current) =>
+        current && loaded.some((item) => item._id === current)
+          ? current
+          : loaded[0]?._id || null
+      );
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to load schedule');
     } finally {
@@ -94,6 +148,13 @@ const SchedulePage = () => {
     if (userIdOf(event.userId) === userIdOf(user)) return true;
     return isBoss && !event.isPrivate;
   };
+
+  const canTogglePrivateForForm = !editing || userIdOf(editing.userId) === userIdOf(user);
+
+  const filteredEvents = useMemo(
+    () => (typeFilter === 'ALL' ? events : events.filter((event) => event.eventType === typeFilter)),
+    [events, typeFilter]
+  );
 
   const handleDelete = async (event) => {
     if (!window.confirm(`Delete "${event.title}"?`)) return;
@@ -137,6 +198,7 @@ const SchedulePage = () => {
     setSelectedEventId(null);
     setDesktopFormOpen(false);
     setEditing(null);
+    syncUrl(nextDate, view);
   };
 
   const handleMonthChange = (nextMonth) => {
@@ -144,40 +206,79 @@ const SchedulePage = () => {
     const currentDay = Number(date.slice(8, 10));
     const maxDay = daysInMonthKey(nextMonth);
     const safeDay = Math.min(currentDay, maxDay);
-    setDate(`${nextMonth}-${String(safeDay).padStart(2, '0')}`);
+    const nextDate = `${nextMonth}-${String(safeDay).padStart(2, '0')}`;
+    setDate(nextDate);
+    setSelectedEventId(null);
+    setDesktopFormOpen(false);
+    setEditing(null);
+    syncUrl(nextDate, view);
+  };
+
+  const handleViewChange = (nextView) => {
+    setView(nextView);
+    setTypeFilter('ALL');
+    setSelectedEventId(null);
+    setDesktopFormOpen(false);
+    setEditing(null);
+    syncUrl(date, nextView);
   };
 
   const formatHourLabel = (minutesFromMidnight) => {
     const hour = Math.floor(minutesFromMidnight / 60);
-    const suffix = hour >= 12 ? 'PM' : 'AM';
+    const suffix = hour >= 12 && hour < 24 ? 'PM' : 'AM';
     const hour12 = hour % 12 === 0 ? 12 : hour % 12;
     return `${hour12} ${suffix}`;
   };
 
-  const timelineHours = useMemo(() => {
+  const { timelineStart, timelineEnd, timelineHours, positionedEvents, timelineHeight } = useMemo(() => {
+    let startBound = DEFAULT_START;
+    let endBound = DEFAULT_END;
+
+    const raw = filteredEvents.map((event) => {
+      const startMin = getIstMinutesFromMidnight(event.startAt);
+      const endMinRaw = getIstMinutesFromMidnight(event.endAt);
+      const endMin = endMinRaw > startMin ? endMinRaw : Math.min(startMin + 30, 24 * 60);
+      const eventStartDate = toISTDateKey(event.startAt);
+      const eventEndDate = toISTDateKey(event.endAt);
+      const effectiveStart = eventStartDate < date ? 0 : startMin;
+      const effectiveEnd = eventEndDate > date ? 24 * 60 : Math.max(endMin, effectiveStart + 30);
+
+      startBound = Math.min(startBound, Math.floor(effectiveStart / 60) * 60);
+      endBound = Math.max(endBound, Math.ceil(effectiveEnd / 60) * 60);
+
+      return { event, startMin: effectiveStart, endMin: effectiveEnd };
+    });
+
+    startBound = Math.max(0, startBound);
+    endBound = Math.min(24 * 60, Math.max(startBound + 60, endBound));
+
     const hours = [];
-    for (let minute = TIMELINE_START; minute <= TIMELINE_END; minute += 60) {
+    for (let minute = startBound; minute <= endBound; minute += 60) {
       hours.push(minute);
     }
-    return hours;
-  }, []);
 
-  const positionedEvents = useMemo(
-    () =>
-      events.map((event) => {
-        const startMin = getIstMinutesFromMidnight(event.startAt);
-        const endMin = getIstMinutesFromMidnight(event.endAt);
-        const clampedStart = Math.max(startMin, TIMELINE_START);
-        const clampedEnd = Math.min(Math.max(endMin, clampedStart + 30), TIMELINE_END);
-        const top = ((clampedStart - TIMELINE_START) / 60) * HOUR_HEIGHT;
-        const height = Math.max(((clampedEnd - clampedStart) / 60) * HOUR_HEIGHT, 28);
-        return { event, top, height };
-      }),
-    [events]
-  );
+    const laidOut = layoutOverlaps(raw).map((item) => {
+      const top = ((item.startMin - startBound) / 60) * HOUR_HEIGHT;
+      const height = Math.max(((item.endMin - item.startMin) / 60) * HOUR_HEIGHT, 28);
+      return {
+        event: item.event,
+        top,
+        height,
+        col: item.col,
+        totalCols: item.totalCols,
+      };
+    });
 
-  const selectedEvent = events.find((item) => item._id === selectedEventId) || null;
-  const timelineHeight = ((TIMELINE_END - TIMELINE_START) / 60) * HOUR_HEIGHT;
+    return {
+      timelineStart: startBound,
+      timelineEnd: endBound,
+      timelineHours: hours,
+      positionedEvents: laidOut,
+      timelineHeight: ((endBound - startBound) / 60) * HOUR_HEIGHT,
+    };
+  }, [filteredEvents, date]);
+
+  const showFormOnDesktop = desktopFormOpen && (canAddOwn || Boolean(editing));
 
   return (
     <div className="space-y-3">
@@ -185,10 +286,10 @@ const SchedulePage = () => {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-900">Schedule</h1>
           <p className="mt-0.5 hidden max-w-md text-xs text-slate-500 sm:block">
-            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared = non-private {otherRoleLabel} items
+            IST calendar · {isBoss ? 'Admin' : 'Business Head'} · shared = non-private {otherRoleLabel} items
           </p>
         </div>
-        {canManageOwn && (
+        {canAddOwn && (
           <button
             type="button"
             onClick={openCreate}
@@ -205,7 +306,7 @@ const SchedulePage = () => {
           <div className="mb-2 flex flex-wrap gap-1.5">
             <button
               type="button"
-              onClick={() => setView('own')}
+              onClick={() => handleViewChange('own')}
               className={`rounded-md border px-2 py-1 text-xs ${
                 view === 'own' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
@@ -214,7 +315,7 @@ const SchedulePage = () => {
             </button>
             <button
               type="button"
-              onClick={() => setView('other')}
+              onClick={() => handleViewChange('other')}
               className={`rounded-md border px-2 py-1 text-xs ${
                 view === 'other' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
               }`}
@@ -237,7 +338,7 @@ const SchedulePage = () => {
         </section>
 
         <section className="space-y-3 min-w-0">
-          {desktopFormOpen && canManageOwn ? (
+          {showFormOnDesktop ? (
             <div className="page-card hidden p-4 lg:block">
               <PanelHeader
                 title={editing ? 'Edit schedule item' : 'New schedule item'}
@@ -248,6 +349,7 @@ const SchedulePage = () => {
                 <ScheduleEventForm
                   event={editing}
                   defaultDate={date}
+                  canTogglePrivate={canTogglePrivateForForm}
                   onSaved={async () => {
                     closeDesktopForm();
                     await refreshAll();
@@ -258,116 +360,143 @@ const SchedulePage = () => {
             </div>
           ) : null}
 
-          <div className={`page-card p-3 sm:p-4 ${desktopFormOpen ? 'lg:hidden' : ''}`}>
-            <PanelHeader
-              title={formatISTDate(date)}
-              subtitle={
-                view === 'own'
-                  ? 'Your day timeline (8:00 AM – 8:00 PM IST)'
-                  : `${otherRoleLabel} shared items · read-only unless you manage them`
-              }
-            />
+          <div className={`page-card p-3 sm:p-4 ${showFormOnDesktop ? 'lg:hidden' : ''}`}>
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
+              <PanelHeader
+                title={formatISTDate(date)}
+                subtitle={
+                  view === 'own'
+                    ? `Your day timeline (${formatHourLabel(timelineStart)} – ${formatHourLabel(timelineEnd)} IST)`
+                    : `${otherRoleLabel} shared items · ${isBoss ? 'you can edit or delete shared items' : 'read-only'}`
+                }
+              />
+              <select
+                aria-label="Filter by event type"
+                value={typeFilter}
+                onChange={(event) => setTypeFilter(event.target.value)}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-slate-900"
+              >
+                <option value="ALL">All types</option>
+                <option value="MEETING">Meetings</option>
+                <option value="CALL">Calls</option>
+                <option value="FOLLOW_UP">Follow ups</option>
+                <option value="TASK">Tasks</option>
+                <option value="PERSONAL">Personal</option>
+              </select>
+            </div>
 
             {loading ? (
               <p className="mt-4 text-sm text-slate-500">Loading day agenda…</p>
-            ) : events.length === 0 ? (
-              <EmptyDayState canManage={canManageOwn} onAdd={openCreate} />
+            ) : filteredEvents.length === 0 ? (
+              <EmptyDayState
+                canManage={canAddOwn}
+                hasTypeFilter={typeFilter !== 'ALL'}
+                onClearFilter={() => setTypeFilter('ALL')}
+                onAdd={openCreate}
+              />
             ) : (
-              <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,280px)]">
+              <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,290px)]">
                 <div className="ins-schedule-timeline-wrap overflow-auto">
-                  <div className="ins-schedule-timeline" style={{ height: timelineHeight }}>
+                  <div className="ins-schedule-timeline" style={{ height: timelineHeight + 16 }}>
                     {timelineHours.map((minute) => (
                       <div
                         key={minute}
                         className="ins-schedule-hour-row"
-                        style={{ height: HOUR_HEIGHT, top: ((minute - TIMELINE_START) / 60) * HOUR_HEIGHT }}
+                        style={{ height: HOUR_HEIGHT, top: ((minute - timelineStart) / 60) * HOUR_HEIGHT }}
                       >
                         <span className="ins-schedule-hour-label">{formatHourLabel(minute)}</span>
                         <span className="ins-schedule-hour-line" />
                       </div>
                     ))}
-                    {positionedEvents.map(({ event, top, height }) => (
-                      <button
-                        key={event._id}
-                        type="button"
-                        onClick={() => setSelectedEventId(event._id)}
-                        className={`ins-schedule-event-block border-l-4 ${typeClass(event.eventType)} ${
-                          selectedEventId === event._id ? 'ring-2 ring-slate-900' : ''
-                        }`}
-                        style={{ top, height }}
-                      >
-                        <p className="truncate text-xs font-semibold text-slate-900">{event.title}</p>
-                        <p className="truncate text-[11px] text-slate-600">
-                          {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
-                        </p>
-                      </button>
-                    ))}
+                    {positionedEvents.map(({ event, top, height, col, totalCols }) => {
+                      const widthPercent = 100 / totalCols;
+                      const leftPercent = col * widthPercent;
+                      return (
+                        <button
+                          key={event._id}
+                          type="button"
+                          onClick={() => setSelectedEventId(event._id)}
+                          className={`ins-schedule-event-block border-l-4 ${typeClass(event.eventType)} ${
+                            selectedEventId === event._id ? 'ring-2 ring-slate-900' : ''
+                          }`}
+                          style={{
+                            top,
+                            height,
+                            left: `calc(${leftPercent}% + 2px)`,
+                            width: `calc(${widthPercent}% - 4px)`,
+                            right: 'auto',
+                          }}
+                        >
+                          <p className="truncate text-xs font-semibold text-slate-900">{event.title}</p>
+                          <p className="truncate text-[11px] text-slate-600">
+                            {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
+                          </p>
+                        </button>
+                      );
+                    })}
                   </div>
                 </div>
 
                 <div className="space-y-3">
-                  {events.map((event) => (
-                    <article
-                      key={event._id}
-                      className={`rounded-lg border p-3 transition ${
-                        selectedEventId === event._id ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white'
-                      }`}
-                    >
-                      <button type="button" className="w-full text-left" onClick={() => setSelectedEventId(event._id)}>
-                        <div className="flex flex-wrap items-center gap-2">
-                          <h3 className="text-sm font-semibold text-slate-900">{event.title}</h3>
-                          <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-600">
-                            {typeLabel(event.eventType)}
-                          </span>
-                          {event.isPrivate ? (
-                            <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
-                              <Lock size={11} /> Private
+                  {filteredEvents.map((event) => {
+                    const isSelected = selectedEventId === event._id;
+                    return (
+                      <article
+                        key={event._id}
+                        className={`rounded-lg border p-3 transition ${
+                          isSelected ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white'
+                        }`}
+                      >
+                        <button type="button" className="w-full text-left" onClick={() => setSelectedEventId(event._id)}>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <h3 className="text-sm font-semibold text-slate-900">{event.title}</h3>
+                            <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-600">
+                              {typeLabel(event.eventType)}
                             </span>
+                            {event.isPrivate ? (
+                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                                <Lock size={11} /> Private
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-1 text-xs text-slate-500">
+                            {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
+                            {event.location ? ` · ${event.location}` : ''}
+                            {view === 'other' && event.userId?.name ? ` · ${event.userId.name}` : ''}
+                          </p>
+                          {event.description ? (
+                            <p className={`mt-2 text-xs text-slate-600 ${isSelected ? '' : 'line-clamp-2'}`}>
+                              {event.description}
+                            </p>
                           ) : null}
-                        </div>
-                        <p className="mt-1 text-xs text-slate-500">
-                          {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
-                          {event.location ? ` · ${event.location}` : ''}
-                        </p>
-                        {event.description ? (
-                          <p className="mt-2 line-clamp-2 text-xs text-slate-600">{event.description}</p>
+                        </button>
+                        {canManage(event) ? (
+                          <div className="mt-3 flex gap-2">
+                            <button
+                              type="button"
+                              onClick={() => openEdit(event)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                            >
+                              <Pencil size={12} />
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => handleDelete(event)}
+                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50"
+                            >
+                              <Trash2 size={12} />
+                              Delete
+                            </button>
+                          </div>
                         ) : null}
-                      </button>
-                      {canManage(event) ? (
-                        <div className="mt-3 flex gap-2">
-                          <button
-                            type="button"
-                            onClick={() => openEdit(event)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
-                          >
-                            <Pencil size={12} />
-                            Edit
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDelete(event)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50"
-                          >
-                            <Trash2 size={12} />
-                            Delete
-                          </button>
-                        </div>
-                      ) : null}
-                    </article>
-                  ))}
+                      </article>
+                    );
+                  })}
                 </div>
               </div>
             )}
           </div>
-
-          {selectedEvent && !desktopFormOpen ? (
-            <MobileDetailCard
-              event={selectedEvent}
-              canManage={canManage(selectedEvent)}
-              onEdit={() => openEdit(selectedEvent)}
-              onDelete={() => handleDelete(selectedEvent)}
-            />
-          ) : null}
         </section>
       </div>
 
@@ -375,6 +504,7 @@ const SchedulePage = () => {
         open={modalOpen}
         event={editing}
         defaultDate={date}
+        canTogglePrivate={canTogglePrivateForForm}
         onClose={() => {
           setModalOpen(false);
           setEditing(null);
@@ -403,11 +533,27 @@ const PanelHeader = ({ title, subtitle, onClose }) => (
   </div>
 );
 
-const EmptyDayState = ({ canManage, onAdd }) => (
+const EmptyDayState = ({ canManage, hasTypeFilter, onClearFilter, onAdd }) => (
   <div className="mt-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center">
-    <p className="text-sm font-medium text-slate-800">No items on this day</p>
-    <p className="mt-0.5 text-xs text-slate-500">Select another date or add a block.</p>
-    {canManage ? (
+    <p className="text-sm font-medium text-slate-800">
+      {hasTypeFilter ? 'No matching items for this filter' : 'No items on this day'}
+    </p>
+    <p className="mt-0.5 text-xs text-slate-500">
+      {hasTypeFilter
+        ? 'Switch back to all types to view the full agenda.'
+        : canManage
+          ? 'Select another date or add a block.'
+          : 'No shared items scheduled for this day.'}
+    </p>
+    {hasTypeFilter ? (
+      <button
+        type="button"
+        onClick={onClearFilter}
+        className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+      >
+        Show all types
+      </button>
+    ) : canManage ? (
       <button
         type="button"
         onClick={onAdd}
@@ -415,25 +561,6 @@ const EmptyDayState = ({ canManage, onAdd }) => (
       >
         Add schedule item
       </button>
-    ) : null}
-  </div>
-);
-
-const MobileDetailCard = ({ event, canManage, onEdit, onDelete }) => (
-  <div className="page-card p-4 lg:hidden">
-    <h3 className="text-sm font-semibold text-slate-900">{event.title}</h3>
-    <p className="mt-1 text-xs text-slate-500">
-      {typeLabel(event.eventType)} · {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
-    </p>
-    {canManage ? (
-      <div className="mt-3 flex gap-2">
-        <button type="button" onClick={onEdit} className="rounded-md border border-slate-200 px-3 py-1.5 text-xs">
-          Edit
-        </button>
-        <button type="button" onClick={onDelete} className="rounded-md border border-red-200 px-3 py-1.5 text-xs text-red-700">
-          Delete
-        </button>
-      </div>
     ) : null}
   </div>
 );

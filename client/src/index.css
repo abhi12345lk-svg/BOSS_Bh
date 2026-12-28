@@ -52,30 +52,32 @@ body.ins-scroll-lock {
   mask-image: linear-gradient(to bottom, black 40%, transparent 100%);
 }
 
-.ins-field {
-  width: 100%;
-  min-height: 2.75rem;
-  border: 1px solid #cbd5e1;
-  border-radius: 0.65rem;
-  background: #fff;
-  padding: 0.65rem 0.85rem;
-  font-size: 16px;
-  line-height: 1.25rem;
-  color: #0f172a;
-  outline: none;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
-  touch-action: manipulation;
-}
-
-@media (min-width: 640px) {
+@layer components {
   .ins-field {
-    font-size: 0.875rem;
+    width: 100%;
+    min-height: 2.75rem;
+    border: 1px solid #cbd5e1;
+    border-radius: 0.65rem;
+    background: #fff;
+    padding: 0.65rem 0.85rem;
+    font-size: 16px;
+    line-height: 1.25rem;
+    color: #0f172a;
+    outline: none;
+    transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    touch-action: manipulation;
   }
-}
 
-.ins-field:focus {
-  border-color: #2563eb;
-  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  @media (min-width: 640px) {
+    .ins-field {
+      font-size: 0.875rem;
+    }
+  }
+
+  .ins-field:focus {
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.15);
+  }
 }
 
 .ins-btn-primary {

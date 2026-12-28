@@ -97,15 +97,17 @@ const upsertTodayReport = async (req, res) => {
     });
 
     if (!isUpdate && req.user.role === 'BUSINESS_HEAD') {
-      const boss = await User.findOne({ role: 'BOSS', isActive: true });
-      if (boss) {
-        await createNotification({
-          userId: boss._id,
-          title: 'Daily report submitted',
-          message: `${req.user.name} submitted today's daily report`,
-          type: 'DAILY_REPORT',
-        });
-      }
+      const bosses = await User.find({ role: 'BOSS', isActive: true }).select('_id');
+      await Promise.all(
+        bosses.map((boss) =>
+          createNotification({
+            userId: boss._id,
+            title: 'Daily summary submitted',
+            message: `${req.user.name} submitted today's work summary`,
+            type: 'DAILY_REPORT',
+          })
+        )
+      );
     }
 
     const populated = await populateReport(DailyReport.findById(report._id));

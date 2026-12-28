@@ -25,7 +25,14 @@ const loadTask = (id) => populateTask(Task.findById(id));
 
 const findUserById = async (id) => User.findOne({ _id: id, isActive: true });
 
-const getBossUser = async () => User.findOne({ role: 'BOSS', isActive: true });
+const getBossUsers = async () => User.find({ role: 'BOSS', isActive: true });
+
+const notifyBossUsers = async (payload) => {
+  const bosses = await getBossUsers();
+  await Promise.all(
+    bosses.map((boss) => createNotification({ userId: boss._id, ...payload }))
+  );
+};
 
 const recordStatusRemark = async ({ taskId, userId, text, remarkType }) => {
   const comment = String(text || '').trim();
@@ -108,17 +115,41 @@ const listTasks = async (req, res) => {
 
     const normalizedView = String(view || 'all').toLowerCase();
 
+    const excludePendingRequests = {
+      $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+    };
+
     if (req.user.role !== 'BOSS' && ['assigned', 'personal', 'requests'].includes(normalizedView)) {
       return res.status(403).json({ message: 'You do not have access to this task view' });
+    }
+
+    if (normalizedView === 'sent_requests') {
+      if (req.user.role === 'BOSS') {
+        return res.status(403).json({ message: 'Use the Requests tab to review Business Head requests' });
+      }
+      filter.assignedBy = req.user._id;
+      filter.isRequest = true;
+      filter.requestStatus = 'PENDING';
     }
 
     if (normalizedView === 'my') {
       filter.assignedTo = req.user._id;
     }
 
+    if (normalizedView === 'pending') {
+      filter.status = 'PENDING';
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
+    }
+
+    if (normalizedView === 'active') {
+      filter.status = filter.status || { $in: ACTIVE_STATUSES };
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
+    }
+
     if (normalizedView === 'overdue') {
       filter.dueAt = { $lt: now };
       filter.status = filter.status || { $nin: COMPLETED_STATUSES };
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
     if (normalizedView === 'requests') {
@@ -128,6 +159,7 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'today') {
       const { start, end } = getIstDayBounds(now);
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
       const todayTasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
       const filtered = todayTasks.filter((task) => isTaskActiveOnDate(task, start, end, now));
       return res.json({
@@ -137,11 +169,17 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'upcoming') {
       filter.startAt = { $gt: now };
-      if (!status) filter.status = { $in: ACTIVE_STATUSES };
+      if (!status) filter.status = 'PENDING';
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
+    }
+
+    if (normalizedView === 'awaiting_approval') {
+      filter.status = 'COMPLETED';
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
     if (normalizedView === 'completed') {
-      filter.status = filter.status || { $in: ['COMPLETED', 'REVIEWED'] };
+      filter.status = filter.status || 'REVIEWED';
     }
 
     if (normalizedView === 'in_progress') {
@@ -154,11 +192,19 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'assigned' && req.user.role === 'BOSS') {
       filter.assignedTo = { $ne: req.user._id };
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
     if (normalizedView === 'personal' && req.user.role === 'BOSS') {
       filter.assignedTo = req.user._id;
       filter.assignedBy = req.user._id;
+      filter.$and = [...(filter.$and || []), excludePendingRequests];
+    }
+
+    if (status && normalizedView === 'all') {
+      if (String(status).toUpperCase() === 'PENDING') {
+        filter.$and = [...(filter.$and || []), excludePendingRequests];
+      }
     }
 
     const tasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
@@ -233,7 +279,7 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
 
     if (user.role === 'BOSS') {
       if (!['BOSS', 'BUSINESS_HEAD'].includes(assignee.role)) {
-        return { error: 'Admin can assign tasks only to Admin or Employee accounts', status: 400 };
+        return { error: 'Admin can assign tasks only to Admin or Business Head accounts', status: 400 };
       }
     } else if (user.role === 'BUSINESS_HEAD') {
       if (idsEqual(assignee._id, user._id)) {
@@ -245,7 +291,7 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
         isRequest = true;
         requestStatus = 'PENDING';
       } else {
-        return { error: 'Employee can create personal tasks or send a request to the Admin', status: 403 };
+        return { error: 'Business Head can create personal tasks or send a request to the Admin', status: 403 };
       }
     }
 
@@ -273,9 +319,40 @@ const createTask = async (req, res) => {
       return res.status(400).json({ message: 'Title is required' });
     }
 
+    const parsedStartAt = parseDate(startAt);
+    const parsedDueAt = parseDate(dueAt);
+
+    if (parsedStartAt && parsedDueAt && parsedDueAt < parsedStartAt) {
+      return res.status(400).json({ message: 'Due date & time cannot be earlier than start date & time' });
+    }
+
     const planResult = await buildAssigneePlan(req.user, assignedTo, assignedToIds);
     if (planResult.error) {
       return res.status(planResult.status).json({ message: planResult.error });
+    }
+
+    const assigningOthers =
+      req.user.role === 'BOSS' &&
+      planResult.plans.some((plan) => !idsEqual(plan.assignee._id, req.user._id));
+
+    if (assigningOthers && !parsedDueAt) {
+      return res.status(400).json({ message: 'Set a due date & time when assigning tasks to Business Head' });
+    }
+
+    const normalizedPreset = String(reminderPreset || 'none').toLowerCase();
+    const hasRequestsOnly = planResult.plans.every((plan) => plan.isRequest);
+    if (!hasRequestsOnly && normalizedPreset !== 'none') {
+      if (normalizedPreset === 'custom') {
+        const customDate = parseDate(customRemindAt);
+        if (!customDate) {
+          return res.status(400).json({ message: 'Select a valid custom reminder date & time' });
+        }
+        if (customDate <= new Date()) {
+          return res.status(400).json({ message: 'Reminder time must be in the future (IST)' });
+        }
+      } else if (!parsedDueAt && !parsedStartAt) {
+        return res.status(400).json({ message: 'Set a start or due date/time to use a relative reminder' });
+      }
     }
 
     const created = [];
@@ -289,13 +366,13 @@ const createTask = async (req, res) => {
         assignedBy: req.user._id,
         assignedTo: assignee._id,
         priority: ['HIGH', 'MEDIUM', 'LOW'].includes(String(priority || 'MEDIUM').toUpperCase())
-          ? String(priority).toUpperCase()
+          ? String(priority || 'MEDIUM').toUpperCase()
           : 'MEDIUM',
         status: 'PENDING',
         isRequest,
         requestStatus,
-        startAt: parseDate(startAt),
-        dueAt: parseDate(dueAt),
+        startAt: parsedStartAt,
+        dueAt: parsedDueAt,
       });
 
       if (!isRequest) {
@@ -391,13 +468,22 @@ const updateTask = async (req, res) => {
 
     if (description !== undefined) task.description = description;
     if (priority && ['HIGH', 'MEDIUM', 'LOW'].includes(priority)) task.priority = priority;
-    if (startAt !== undefined) task.startAt = parseDate(startAt);
+    if (startAt !== undefined) {
+      const nextStartAt = parseDate(startAt);
+      task.startAt = nextStartAt;
+      if (!nextStartAt || nextStartAt > new Date()) {
+        task.startNotified = false;
+      }
+    }
     if (dueAt !== undefined) {
       const nextDueAt = parseDate(dueAt);
       task.dueAt = nextDueAt;
       if (!nextDueAt || nextDueAt > new Date()) {
         task.overdueNotified = false;
       }
+    }
+    if (task.startAt && task.dueAt && task.dueAt < task.startAt) {
+      return res.status(400).json({ message: 'Due date & time cannot be earlier than start date & time' });
     }
     if (completionNotes !== undefined) task.completionNotes = completionNotes;
 
@@ -412,7 +498,7 @@ const updateTask = async (req, res) => {
       if (isBoss) {
         task.assignedTo = assignee._id;
       } else if (!idsEqual(assignee._id, req.user._id)) {
-        return res.status(403).json({ message: 'Employee cannot reassign a task to the Admin' });
+        return res.status(403).json({ message: 'Business Head cannot reassign a task to the Admin' });
       } else {
         task.assignedTo = assignee._id;
       }
@@ -552,15 +638,11 @@ const updateTaskStatus = async (req, res) => {
         text: remark,
         remarkType: 'DELAY',
       });
-      const boss = await getBossUser();
-      if (boss) {
-        await createNotification({
-          userId: boss._id,
-          title: 'Task delayed',
-          message: `${req.user.name} reported a delay on "${task.title}"`,
-          type: 'TASK_DELAY',
-        });
-      }
+      await notifyBossUsers({
+        title: 'Task delayed',
+        message: `${req.user.name} reported a delay on "${task.title}"`,
+        type: 'TASK_DELAY',
+      });
     } else if (nextStatus === 'COMPLETED') {
       const canCompleteDirectly = isOwnBossTask && ['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status);
       const canCompleteNormally = ['IN_PROGRESS', 'DELAYED'].includes(task.status);
@@ -578,6 +660,9 @@ const updateTaskStatus = async (req, res) => {
 
       task.status = 'COMPLETED';
       task.completedAt = new Date();
+      if (task.revisedDueStatus === 'PENDING') {
+        task.revisedDueStatus = 'NONE';
+      }
       if (completionText) {
         task.completionNotes = completionText;
         await recordStatusRemark({
@@ -589,15 +674,11 @@ const updateTaskStatus = async (req, res) => {
       }
 
       if (!isOwnBossTask) {
-        const boss = await getBossUser();
-        if (boss) {
-          await createNotification({
-            userId: boss._id,
-            title: 'Task submitted for approval',
-            message: `${req.user.name} completed: ${task.title}`,
-            type: 'TASK_REVIEW',
-          });
-        }
+        await notifyBossUsers({
+          title: 'Task submitted for approval',
+          message: `${req.user.name} completed: ${task.title}`,
+          type: 'TASK_REVIEW',
+        });
       } else if (isOwnBossTask) {
         task.status = 'REVIEWED';
       }
@@ -739,12 +820,6 @@ const handleRequestAction = async (req, res) => {
       task.requestStatus = 'ACCEPTED';
       task.isRequest = false;
       task.status = 'PENDING';
-      await createTaskReminder({
-        task,
-        userId: task.assignedTo,
-        reminderPreset: 'none',
-        customRemindAt: null,
-      });
     } else if (action === 'REJECT') {
       task.requestStatus = 'REJECTED';
       task.isRequest = false;
@@ -772,8 +847,8 @@ const handleRequestAction = async (req, res) => {
       title: action === 'ACCEPT' ? 'Task request accepted' : 'Task request rejected',
       message:
         action === 'ACCEPT'
-          ? `Boss accepted your request: ${task.title}`
-          : `Boss rejected your request: ${task.title}`,
+          ? `Admin accepted your request: ${task.title}`
+          : `Admin rejected your request: ${task.title}`,
       type: 'TASK_REQUEST',
     });
 
@@ -797,6 +872,10 @@ const cancelTask = async (req, res) => {
       return res.status(400).json({ message: 'Task is already cancelled' });
     }
 
+    if (task.status === 'REVIEWED') {
+      return res.status(400).json({ message: 'Completed and approved tasks cannot be cancelled' });
+    }
+
     const isBoss = req.user.role === 'BOSS';
     const isSelfCreatedPersonal =
       idsEqual(task.assignedBy, req.user._id) && idsEqual(task.assignedTo, req.user._id);
@@ -816,6 +895,9 @@ const cancelTask = async (req, res) => {
 
     task.status = 'CANCELLED';
     task.isArchived = true;
+    if (task.revisedDueStatus === 'PENDING') {
+      task.revisedDueStatus = 'NONE';
+    }
     await task.save();
     await deleteTaskReminders(task._id);
 
@@ -962,7 +1044,7 @@ const updateCompletionNotes = async (req, res) => {
     const isAssignee = idsEqual(task.assignedTo, req.user._id);
 
     if (!isBoss && !isAssignee) {
-      return res.status(403).json({ message: 'Only the assignee or Boss can update completion notes' });
+      return res.status(403).json({ message: 'Only the assignee or Admin can update completion notes' });
     }
 
     if (task.isArchived || task.status === 'CANCELLED') {

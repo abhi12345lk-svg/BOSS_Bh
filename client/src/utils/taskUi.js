@@ -1,8 +1,8 @@
 export const userIdOf = (value) => String(value?.id || value?._id || value || '');
 
-export const roleLabel = (role) => (role === 'BOSS' ? 'Admin' : 'Employee');
+export const roleLabel = (role) => (role === 'BOSS' ? 'Admin' : 'Business Head');
 
-export const panelLabel = (role) => (role === 'BOSS' ? 'Admin panel' : 'Employee panel');
+export const panelLabel = (role) => (role === 'BOSS' ? 'Admin panel' : 'Business Head panel');
 
 export const statusLabel = (status) =>
   ({
@@ -15,7 +15,8 @@ export const statusLabel = (status) =>
   }[status] || status);
 
 export const displayTaskStatus = (task) => {
-  if (task?.isUpcoming) return 'Upcoming';
+  if (task?.isRequest && task?.requestStatus === 'PENDING') return 'Pending request';
+  if (task?.isUpcoming && task?.status === 'PENDING') return 'Upcoming';
   if (task?.isOverdue && !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status)) return 'Overdue';
   return statusLabel(task?.status);
 };
@@ -38,7 +39,12 @@ export const statusClass = (status) =>
   }[status] || 'border-slate-200 bg-slate-50 text-slate-700');
 
 export const displayStatusClass = (task) => {
-  if (task?.isUpcoming) return 'border-violet-200 bg-violet-50 text-violet-800';
+  if (task?.isRequest && task?.requestStatus === 'PENDING') {
+    return 'border-amber-200 bg-amber-50 text-amber-800';
+  }
+  if (task?.isUpcoming && task?.status === 'PENDING') {
+    return 'border-violet-200 bg-violet-50 text-violet-800';
+  }
   if (task?.isOverdue && !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task?.status)) {
     return 'border-red-200 bg-red-50 text-red-700';
   }
@@ -52,7 +58,7 @@ export const activityLabel = (action) =>
     TASK_UPDATED: 'Task updated',
     TASK_STATUS_IN_PROGRESS: 'Marked in progress',
     TASK_STATUS_COMPLETED: 'Marked completed',
-    TASK_STATUS_REVIEWED: 'Approved by Boss',
+    TASK_STATUS_REVIEWED: 'Approved by Admin',
     TASK_REQUEST_ACCEPTED: 'Request accepted',
     TASK_REQUEST_REJECTED: 'Request rejected',
     TASK_CANCELLED: 'Task cancelled',
@@ -95,5 +101,5 @@ export const openAuthenticatedUpload = async (apiClient, file) => {
   anchor.target = '_blank';
   anchor.rel = 'noreferrer';
   anchor.click();
-  URL.revokeObjectURL(blobUrl);
+  setTimeout(() => URL.revokeObjectURL(blobUrl), 1000);
 };

@@ -24,7 +24,18 @@ const ScheduleMonthCalendar = ({ monthKey, selectedDate, busyDates, onMonthChang
         >
           <ChevronLeft size={17} />
         </button>
-        <h2 className="text-base font-semibold text-slate-900">{formatMonthTitle(monthKey)}</h2>
+        <div className="flex items-center gap-2">
+          <h2 className="text-base font-semibold text-slate-900">{formatMonthTitle(monthKey)}</h2>
+          {selectedDate !== todayKey ? (
+            <button
+              type="button"
+              onClick={() => onSelectDate(todayKey)}
+              className="rounded border border-slate-200 px-1.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-slate-50"
+            >
+              Today
+            </button>
+          ) : null}
+        </div>
         <button
           type="button"
           aria-label="Next month"

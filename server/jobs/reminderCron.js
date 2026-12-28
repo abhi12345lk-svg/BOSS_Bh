@@ -21,19 +21,24 @@ const dispatchDueReminders = async (now) => {
   const dueReminders = await Reminder.find({
     isSent: false,
     remindAt: { $lte: now },
-  }).populate('userId', 'notificationPrefs');
+  }).populate('userId', 'isActive notificationPrefs');
 
   for (const reminder of dueReminders) {
-    const prefs = reminder.userId?.notificationPrefs || {};
-    const isMeeting = Boolean(reminder.eventId);
-    const allowed = isMeeting ? prefs.meetingAlerts !== false : prefs.taskAlerts !== false;
+    const owner = reminder.userId;
+    const prefs = owner?.notificationPrefs || {};
+    const allowed = reminder.eventId
+      ? prefs.meetingAlerts !== false
+      : reminder.taskId
+        ? prefs.taskAlerts !== false
+        : true;
 
-    if (allowed && reminder.userId) {
+    if (owner && owner.isActive && allowed) {
       await createNotification({
-        userId: reminder.userId._id || reminder.userId,
+        userId: owner._id || owner,
         title: reminder.title,
         message: `Reminder due at ${formatIstDateTime(reminder.remindAt)} IST`,
-        type: 'REMINDER',
+        type: reminder.eventId ? 'MEETING_REMINDER' : 'REMINDER',
+        skipPrefCheck: true,
       });
     }
 
@@ -47,28 +52,37 @@ const notifyOverdueTasks = async (now) => {
     dueAt: { $lte: now },
     overdueNotified: { $ne: true },
     isArchived: { $ne: true },
+    $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
     status: { $nin: ['COMPLETED', 'REVIEWED', 'CANCELLED'] },
-  }).populate('assignedTo', 'notificationPrefs');
+  }).populate('assignedTo', 'role isActive notificationPrefs');
+
+  const bosses = await User.find({ role: 'BOSS', isActive: true }).select('_id notificationPrefs');
 
   for (const task of overdueTasks) {
-    const assigneePrefs = task.assignedTo?.notificationPrefs || {};
-    if (assigneePrefs.taskAlerts !== false && task.assignedTo) {
+    const assignee = task.assignedTo;
+    const assigneePrefs = assignee?.notificationPrefs || {};
+    if (assignee && assignee.isActive && assigneePrefs.taskAlerts !== false) {
       await createNotification({
-        userId: task.assignedTo._id || task.assignedTo,
+        userId: assignee._id || assignee,
         title: 'Task overdue',
         message: `${task.title} is overdue`,
         type: 'TASK_OVERDUE',
+        skipPrefCheck: true,
       });
     }
 
-    const boss = await User.findOne({ role: 'BOSS', isActive: true });
-    if (boss && boss.notificationPrefs?.taskAlerts !== false) {
-      await createNotification({
-        userId: boss._id,
-        title: 'Employee task overdue',
-        message: `${task.title} is overdue`,
-        type: 'TASK_OVERDUE',
-      });
+    if (assignee && assignee.role !== 'BOSS') {
+      for (const boss of bosses) {
+        if (boss.notificationPrefs?.taskAlerts !== false) {
+          await createNotification({
+            userId: boss._id,
+            title: 'Business Head task overdue',
+            message: `${task.title} is overdue`,
+            type: 'TASK_OVERDUE',
+            skipPrefCheck: true,
+          });
+        }
+      }
     }
 
     task.overdueNotified = true;
@@ -81,17 +95,20 @@ const notifyStartedScheduledTasks = async (now) => {
     startAt: { $lte: now },
     startNotified: { $ne: true },
     isArchived: { $ne: true },
-    status: { $in: ['PENDING', 'IN_PROGRESS', 'DELAYED'] },
-  }).populate('assignedTo', 'notificationPrefs');
+    $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+    status: 'PENDING',
+  }).populate('assignedTo', 'isActive notificationPrefs');
 
   for (const task of dueToStart) {
-    const prefs = task.assignedTo?.notificationPrefs || {};
-    if (prefs.taskAlerts !== false && task.assignedTo) {
+    const assignee = task.assignedTo;
+    const prefs = assignee?.notificationPrefs || {};
+    if (assignee && assignee.isActive && prefs.taskAlerts !== false) {
       await createNotification({
-        userId: task.assignedTo._id || task.assignedTo,
+        userId: assignee._id || assignee,
         title: 'Scheduled task is active',
         message: `"${task.title}" is now active`,
         type: 'TASK_SCHEDULED_ACTIVE',
+        skipPrefCheck: true,
       });
     }
     task.startNotified = true;
@@ -104,7 +121,8 @@ const sendDailyReportReminders = async (now) => {
   if (hour < 17) return;
 
   const todayKey = getIstDateKey(now);
-  const users = await User.find({ isActive: true });
+  // Only Business Head submits daily work summaries.
+  const users = await User.find({ role: 'BUSINESS_HEAD', isActive: true });
 
   for (const user of users) {
     if (user.notificationPrefs?.dailyReportReminder === false) continue;
@@ -114,9 +132,10 @@ const sendDailyReportReminders = async (now) => {
     if (!report) {
       await createNotification({
         userId: user._id,
-        title: 'Daily report reminder',
-        message: 'Please submit today’s daily report.',
+        title: 'Daily summary reminder',
+        message: 'Please submit today’s work summary from your Dashboard.',
         type: 'DAILY_REPORT_REMINDER',
+        skipPrefCheck: true,
       });
     }
 

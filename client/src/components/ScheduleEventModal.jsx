@@ -1,7 +1,7 @@
 import { X } from 'lucide-react';
 import ScheduleEventForm from './ScheduleEventForm';
 
-const ScheduleEventModal = ({ open, event, defaultDate, onClose, onSaved }) => {
+const ScheduleEventModal = ({ open, event, defaultDate, canTogglePrivate = true, onClose, onSaved }) => {
   if (!open) return null;
 
   return (
@@ -23,6 +23,7 @@ const ScheduleEventModal = ({ open, event, defaultDate, onClose, onSaved }) => {
           <ScheduleEventForm
             event={event}
             defaultDate={defaultDate}
+            canTogglePrivate={canTogglePrivate}
             onSaved={onSaved}
             onCancel={onClose}
             compact

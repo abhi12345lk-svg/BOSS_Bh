@@ -9,7 +9,7 @@ export const COMPANY = {
 
 export const LOGIN_COPY = {
   heroTitle: 'Task assignment, progress tracking, and daily reporting.',
-  heroText: 'Admin and employee panels for scheduled work, remarks, deadlines, and approvals.',
+  heroText: 'Admin and Business Head panels for scheduled work, remarks, deadlines, and approvals.',
   formTitle: 'Sign in',
   formSubtitle: 'Enter your User ID and password to continue.',
   roleLabel: 'Role',
@@ -29,7 +29,7 @@ export const QUICK_LOGINS = [
   },
   {
     key: 'bh',
-    roleLabel: 'Employee',
+    roleLabel: 'Business Head',
     loginId: 'bh',
     password: 'test',
     email: 'head@inextsoftware.in',

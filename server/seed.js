@@ -19,19 +19,9 @@ const accounts = [
     password: 'test',
     role: 'BUSINESS_HEAD',
   },
-  {
-    name: 'INS Director',
-    email: 'boss@workdesk.com',
-    password: 'Boss@123',
-    role: 'BOSS',
-  },
-  {
-    name: 'INS Business Head',
-    email: 'head@workdesk.com',
-    password: 'Head@123',
-    role: 'BUSINESS_HEAD',
-  },
 ];
+
+const LEGACY_EMAILS = ['boss@workdesk.com', 'head@workdesk.com'];
 
 const upsertAccount = async (account) => {
   const passwordHash = await bcrypt.hash(account.password, 10);
@@ -69,6 +59,12 @@ const seed = async () => {
   for (const account of accounts) {
     await upsertAccount(account);
   }
+
+  // Deactivate legacy duplicate seed accounts so dropdowns and oversight counts stay clean.
+  await User.updateMany(
+    { email: { $in: LEGACY_EMAILS } },
+    { $set: { isActive: false } }
+  );
 
   await User.updateMany(
     {},

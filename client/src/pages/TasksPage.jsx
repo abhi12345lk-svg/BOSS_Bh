@@ -1,23 +1,26 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { X } from 'lucide-react';
 import api from '../api/axios';
 import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime } from '../utils/dateUtils';
-import { displayStatusClass, displayTaskStatus, priorityClass } from '../utils/taskUi';
+import { displayStatusClass, displayTaskStatus, priorityClass, userIdOf } from '../utils/taskUi';
 
 const adminTabs = [
   { id: 'all', label: 'All', short: 'All' },
-  { id: 'assigned', label: 'Assigned to employees', short: 'Team' },
+  { id: 'assigned', label: 'Assigned to BH', short: 'BH' },
   { id: 'personal', label: 'My personal', short: 'Personal' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
+  { id: 'pending', label: 'Pending', short: 'Pending' },
   { id: 'in_progress', label: 'In progress', short: 'Active' },
   { id: 'delayed', label: 'Delayed', short: 'Delayed' },
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
+  { id: 'awaiting_approval', label: 'Awaiting approval', short: 'Approval' },
   { id: 'completed', label: 'Completed', short: 'Done' },
   { id: 'requests', label: 'Requests', short: 'Requests' },
 ];
@@ -28,9 +31,11 @@ const employeeTabs = [
   { id: 'upcoming', label: 'Upcoming', short: 'Soon' },
   { id: 'pending', label: 'Pending', short: 'Pending' },
   { id: 'in_progress', label: 'In progress', short: 'Active' },
-  { id: 'delayed', label: 'Delayed / unable', short: 'Delayed' },
+  { id: 'delayed', label: 'Delayed', short: 'Delayed' },
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
+  { id: 'awaiting_approval', label: 'Awaiting approval', short: 'Approval' },
   { id: 'completed', label: 'Completed', short: 'Done' },
+  { id: 'sent_requests', label: 'Sent requests', short: 'Requests' },
 ];
 
 const TasksPage = () => {
@@ -42,27 +47,29 @@ const TasksPage = () => {
   const [search, setSearch] = useState('');
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+
   const tabs = isBoss ? adminTabs : employeeTabs;
-  const allowedEmployeeTabs = new Set(employeeTabs.map((item) => item.id));
+  const defaultTab = isBoss ? 'all' : 'my';
+  const allowedIds = useMemo(() => new Set(tabs.map((item) => item.id)), [tabs]);
   const rawView = searchParams.get('view');
-  const activeTab =
-    isBoss || !rawView || allowedEmployeeTabs.has(rawView)
-      ? rawView || (isBoss ? 'all' : 'my')
-      : 'my';
+  const rawPriority = (searchParams.get('priority') || '').toUpperCase();
+  const priorityFilter = ['HIGH', 'MEDIUM', 'LOW'].includes(rawPriority) ? rawPriority : '';
+  const activeTab = rawView && allowedIds.has(rawView) ? rawView : defaultTab;
+
+  const updateParams = (nextView, nextPriority) => {
+    const params = {};
+    if (nextView && nextView !== defaultTab) params.view = nextView;
+    if (nextPriority) params.priority = nextPriority;
+    setSearchParams(params, { replace: true });
+  };
 
   const query = useMemo(() => {
     const params = {};
-    const viewTabs = ['all', 'my', 'today', 'upcoming', 'overdue', 'completed', 'delayed', 'assigned', 'personal', 'requests', 'in_progress'];
-    if (viewTabs.includes(activeTab) && activeTab !== 'all') {
-      params.view = activeTab;
-    }
-    if (activeTab === 'pending') {
-      params.status = 'PENDING';
-      delete params.view;
-    }
+    if (activeTab !== 'all') params.view = activeTab;
+    if (priorityFilter) params.priority = priorityFilter;
     if (search.trim()) params.search = search.trim();
     return params;
-  }, [activeTab, search]);
+  }, [activeTab, priorityFilter, search]);
 
   const loadTasks = async () => {
     setLoading(true);
@@ -77,24 +84,26 @@ const TasksPage = () => {
   };
 
   useEffect(() => {
-    if (!isBoss && rawView && !allowedEmployeeTabs.has(rawView)) {
-      setSearchParams({}, { replace: true });
+    if (rawView && !allowedIds.has(rawView)) {
+      updateParams(defaultTab, priorityFilter);
     }
-  }, [isBoss, rawView, allowedEmployeeTabs, setSearchParams]);
+  }, [rawView, allowedIds, defaultTab, priorityFilter]);
 
   useEffect(() => {
     loadTasks();
   }, [query]);
 
   const refresh = async () => {
+    window.dispatchEvent(new Event('workdesk:notifications'));
     await loadTasks();
   };
 
   const openStatusPrompt = (task, status) => {
+    const currentUserId = userIdOf(user);
     const isPersonalBoss =
       isBoss &&
-      String(task.assignedBy?.id || task.assignedBy?._id) === String(user?.id || user?._id) &&
-      String(task.assignedTo?.id || task.assignedTo?._id) === String(user?.id || user?._id);
+      userIdOf(task.assignedBy) === currentUserId &&
+      userIdOf(task.assignedTo) === currentUserId;
 
     if (isPersonalBoss && ['IN_PROGRESS', 'COMPLETED'].includes(status)) {
       submitStatusUpdate(task, { status });
@@ -119,6 +128,7 @@ const TasksPage = () => {
   };
 
   const handleCancel = async (task) => {
+    if (!window.confirm(`Cancel "${task.title}"?`)) return;
     try {
       await api.patch(`/tasks/${task._id}/cancel`);
       toast.success('Task cancelled');
@@ -138,15 +148,19 @@ const TasksPage = () => {
     }
   };
 
+  const hasFilters = activeTab !== defaultTab || Boolean(priorityFilter) || Boolean(search.trim());
+
   return (
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Tasks</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+            {isBoss ? 'Tasks & assignments' : 'My tasks'}
+          </h1>
           <p className="mt-1 text-sm text-slate-500">
             {isBoss
-              ? 'Create personal work, assign employees, and review remarks and completion.'
-              : 'View assigned work, update status, and submit mandatory remarks.'}
+              ? 'Create personal work, assign to Business Head, review remarks, and approve completions.'
+              : 'Track assigned work, send requests to Admin, and update status with remarks.'}
           </p>
         </div>
         <button
@@ -154,7 +168,7 @@ const TasksPage = () => {
           onClick={() => setModalOpen(true)}
           className="ins-touch-btn w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
-          {isBoss ? 'New task / assignment' : 'New personal task'}
+          {isBoss ? 'New task / assignment' : 'New task / request'}
         </button>
       </div>
 
@@ -163,16 +177,11 @@ const TasksPage = () => {
           <button
             key={`${tab.id}-desktop`}
             type="button"
-            onClick={() =>
-              setSearchParams(
-                tab.id === (isBoss ? 'all' : 'my') ? {} : { view: tab.id },
-                { replace: true }
-              )
-            }
-            className={`border px-3 py-1.5 text-sm ${
+            onClick={() => updateParams(tab.id, priorityFilter)}
+            className={`rounded-md border px-3 py-1.5 text-sm transition ${
               activeTab === tab.id
                 ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 bg-white text-slate-700'
+                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
             }`}
           >
             {tab.label}
@@ -185,12 +194,7 @@ const TasksPage = () => {
           <button
             key={tab.id}
             type="button"
-            onClick={() =>
-              setSearchParams(
-                tab.id === (isBoss ? 'all' : 'my') ? {} : { view: tab.id },
-                { replace: true }
-              )
-            }
+            onClick={() => updateParams(tab.id, priorityFilter)}
             className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
           >
             {tab.short}
@@ -198,38 +202,78 @@ const TasksPage = () => {
         ))}
       </div>
 
-      <input
-        value={search}
-        onChange={(event) => setSearch(event.target.value)}
-        placeholder="Search tasks"
-        className="ins-field sm:max-w-sm"
-      />
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="relative flex-1 sm:max-w-sm">
+          <input
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            placeholder="Search tasks by title or description"
+            className="ins-field pr-9"
+          />
+          {search ? (
+            <button
+              type="button"
+              onClick={() => setSearch('')}
+              aria-label="Clear search"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+            >
+              <X size={16} />
+            </button>
+          ) : null}
+        </div>
+
+        <select
+          aria-label="Filter by priority"
+          value={priorityFilter}
+          onChange={(event) => updateParams(activeTab, event.target.value)}
+          className="ins-field shrink-0 sm:w-44"
+        >
+          <option value="">All priorities</option>
+          <option value="HIGH">High priority</option>
+          <option value="MEDIUM">Medium priority</option>
+          <option value="LOW">Low priority</option>
+        </select>
+
+        {hasFilters ? (
+          <button
+            type="button"
+            onClick={() => {
+              setSearch('');
+              updateParams(defaultTab, '');
+            }}
+            className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+          >
+            Clear filters
+          </button>
+        ) : null}
+      </div>
 
       <div className="space-y-3">
         {loading && <p className="text-sm text-slate-500">Loading tasks…</p>}
         {!loading && tasks.length === 0 && (
-          <div className="border border-slate-200 bg-white p-6 text-sm text-slate-500">No tasks found.</div>
+          <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+            No tasks match the current filter.
+          </div>
         )}
         {!loading &&
           tasks.map((task) => (
-            <article key={task._id} className="border border-slate-200 bg-white p-4">
+            <article key={task._id} className="rounded-lg border border-slate-200 bg-white p-4">
               <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div>
+                <div className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">
                     <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline">
                       {task.title}
                     </Link>
-                    <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
-                    <span className={`border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
+                    <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
+                      {task.priority}
+                    </span>
+                    <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
                       {displayTaskStatus(task)}
                     </span>
                     {task.revisedDueStatus === 'PENDING' && (
-                      <span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+                      <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
                         Revised due pending
                       </span>
-                    )}
-                    {task.isRequest && task.requestStatus === 'PENDING' && (
-                      <span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">Request</span>
                     )}
                   </div>
                   <p className="mt-2 text-sm text-slate-500">{task.description || 'No description'}</p>
@@ -238,7 +282,7 @@ const TasksPage = () => {
                     {formatISTDateTime(task.dueAt)}
                   </p>
                 </div>
-                <div className="w-full border-t border-slate-100 pt-3 lg:w-auto lg:border-0 lg:pt-0">
+                <div className="w-full shrink-0 border-t border-slate-100 pt-3 lg:w-auto lg:border-0 lg:pt-0">
                   <TaskActions
                     task={task}
                     user={user}

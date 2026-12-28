@@ -85,20 +85,23 @@ const updateCompany = async (req, res) => {
       return res.status(403).json({ message: 'Only the Admin can update company settings' });
     }
 
-    const { companyName, timezone } = req.body;
-    const users = await User.find({ isActive: true });
+    const { companyName, timezone, removeLogo } = req.body;
+    const update = {};
 
-    for (const user of users) {
-      if (companyName !== undefined) {
-        user.companyName = String(companyName).trim() || 'Inext Software Solutions';
-      }
-      if (timezone !== undefined) {
-        user.timezone = String(timezone).trim() || 'Asia/Kolkata';
-      }
-      if (req.file) {
-        user.companyLogo = `/uploads/${req.file.filename}`;
-      }
-      await user.save();
+    if (companyName !== undefined) {
+      update.companyName = String(companyName).trim() || 'Inext Software Solutions';
+    }
+    if (timezone !== undefined) {
+      update.timezone = String(timezone).trim() || 'Asia/Kolkata';
+    }
+    if (req.file) {
+      update.companyLogo = `/uploads/${req.file.filename}`;
+    } else if (String(removeLogo) === 'true') {
+      update.companyLogo = '';
+    }
+
+    if (Object.keys(update).length > 0) {
+      await User.updateMany({}, { $set: update });
     }
 
     const refreshed = await User.findById(req.user._id);

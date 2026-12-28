@@ -1,4 +1,5 @@
 const COMPLETED_STATUSES = ['COMPLETED', 'REVIEWED', 'CANCELLED'];
+const FINISHED_STATUSES = ['COMPLETED', 'REVIEWED'];
 const ACTIVE_STATUSES = ['PENDING', 'IN_PROGRESS', 'DELAYED'];
 const REMINDER_OFFSETS_MS = {
   '5m': 5 * 60 * 1000,
@@ -9,22 +10,26 @@ const REMINDER_OFFSETS_MS = {
 
 const idsEqual = (left, right) => String(left?._id || left) === String(right?._id || right);
 
+const isPendingRequest = (task) => Boolean(task?.isRequest && task?.requestStatus === 'PENDING');
+
 const isOverdueTask = (task, now = new Date()) =>
+  !isPendingRequest(task) &&
   Boolean(task?.dueAt) &&
   new Date(task.dueAt) < now &&
   !COMPLETED_STATUSES.includes(task.status);
 
 const isUpcomingTask = (task, now = new Date()) => {
-  if (!task?.startAt || COMPLETED_STATUSES.includes(task.status)) return false;
+  if (isPendingRequest(task) || !task?.startAt || task.status !== 'PENDING') return false;
   return new Date(task.startAt) > now;
 };
 
 const isTaskActiveOnDate = (task, start, end, now = new Date()) => {
+  if (isPendingRequest(task) || !ACTIVE_STATUSES.includes(task.status)) return false;
   const due = task.dueAt ? new Date(task.dueAt) : null;
   const startAt = task.startAt ? new Date(task.startAt) : null;
   if (due && due >= start && due <= end) return true;
   if (startAt && startAt >= start && startAt <= end) return true;
-  if (due && due < now && ACTIVE_STATUSES.includes(task.status)) return true;
+  if (due && due < now) return true;
   return false;
 };
 
@@ -68,9 +73,11 @@ const resolveReminderAt = ({ reminderPreset, customRemindAt, dueAt, startAt }) =
 
 module.exports = {
   COMPLETED_STATUSES,
+  FINISHED_STATUSES,
   ACTIVE_STATUSES,
   REMINDER_OFFSETS_MS,
   idsEqual,
+  isPendingRequest,
   isOverdueTask,
   isUpcomingTask,
   isTaskActiveOnDate,
