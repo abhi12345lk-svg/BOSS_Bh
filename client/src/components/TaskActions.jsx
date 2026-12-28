@@ -27,7 +27,13 @@ const TaskActions = ({
   const employeeWorkflow = !isBoss || (isAssignee && !isSelfPersonal);
 
   return (
-    <div className={mobileGrid ? 'grid grid-cols-2 gap-2 sm:flex sm:flex-wrap' : 'flex flex-col gap-2 sm:flex-row sm:flex-wrap'}>
+    <div
+      className={
+        mobileGrid
+          ? 'grid grid-cols-2 gap-2 max-lg:grid lg:flex lg:flex-wrap'
+          : 'flex flex-col gap-2 lg:flex-row lg:flex-wrap'
+      }
+    >
       {isBoss && pendingRequest && (
         <>
           <button type="button" className={buttonClass} onClick={() => onRequestAction(task, 'ACCEPT')}>

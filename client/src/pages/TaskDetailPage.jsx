@@ -171,7 +171,7 @@ const TaskDetailPage = () => {
         Back to tasks
       </Link>
 
-      <div className="flex flex-col-reverse gap-5 lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)]">
+      <div className="flex flex-col gap-5 max-lg:flex-col-reverse lg:grid lg:grid-cols-[minmax(0,1.7fr)_minmax(280px,0.9fr)]">
         <section className="space-y-5">
           <article className="border border-slate-200 bg-white p-4 sm:p-6">
             <div className="flex flex-wrap items-center gap-2">

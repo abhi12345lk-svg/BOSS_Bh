@@ -139,6 +139,28 @@ const TasksPage = () => {
         </button>
       </div>
 
+      <div className="ins-tab-wrap">
+        {tabs.map((tab) => (
+          <button
+            key={`${tab.id}-desktop`}
+            type="button"
+            onClick={() =>
+              setSearchParams(
+                tab.id === (isBoss ? 'all' : 'my') ? {} : { view: tab.id },
+                { replace: true }
+              )
+            }
+            className={`border px-3 py-1.5 text-sm ${
+              activeTab === tab.id
+                ? 'border-slate-900 bg-slate-900 text-white'
+                : 'border-slate-200 bg-white text-slate-700'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <div className="ins-tab-scroll -mx-1 px-1">
         {tabs.map((tab) => (
           <button
@@ -152,8 +174,7 @@ const TasksPage = () => {
             }
             className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
           >
-            <span className="sm:hidden">{tab.short}</span>
-            <span className="hidden sm:inline">{tab.label}</span>
+            {tab.short}
           </button>
         ))}
       </div>

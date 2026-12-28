@@ -206,30 +206,37 @@ body.ins-scroll-lock {
   padding-bottom: max(1.25rem, env(safe-area-inset-bottom, 0px));
 }
 
+/* Mobile app shell only — desktop uses the left sidebar (no bottom bar). */
 .ins-main-with-bottom-nav {
-  padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 1.5rem;
 }
 
-@media (min-width: 1024px) {
+@media (max-width: 1023px) {
   .ins-main-with-bottom-nav {
-    padding-bottom: 1.5rem;
+    padding-bottom: calc(4.75rem + env(safe-area-inset-bottom, 0px));
   }
 }
 
 .ins-bottom-nav {
-  position: fixed;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 40;
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 0.15rem;
-  border-top: 1px solid #e2e8f0;
-  background: rgba(255, 255, 255, 0.96);
-  padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
-  backdrop-filter: blur(10px);
-  box-shadow: 0 -4px 24px rgba(15, 23, 42, 0.06);
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .ins-bottom-nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 40;
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.15rem;
+    border-top: 1px solid #e2e8f0;
+    background: rgba(255, 255, 255, 0.96);
+    padding: 0.35rem 0.25rem calc(0.35rem + env(safe-area-inset-bottom, 0px));
+    backdrop-filter: blur(10px);
+    box-shadow: 0 -4px 24px rgba(15, 23, 42, 0.06);
+  }
 }
 
 .ins-bottom-nav-item {
@@ -255,13 +262,31 @@ body.ins-scroll-lock {
 }
 
 .ins-tab-scroll {
-  display: flex;
-  gap: 0.5rem;
-  overflow-x: auto;
-  padding-bottom: 0.25rem;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-  scroll-snap-type: x proximity;
+  display: none;
+}
+
+@media (max-width: 1023px) {
+  .ins-tab-scroll {
+    display: flex;
+    gap: 0.5rem;
+    overflow-x: auto;
+    padding-bottom: 0.25rem;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    scroll-snap-type: x proximity;
+  }
+}
+
+.ins-tab-wrap {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .ins-tab-wrap {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
 }
 
 .ins-tab-scroll::-webkit-scrollbar {

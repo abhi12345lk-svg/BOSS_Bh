@@ -17,7 +17,7 @@ const MobileBottomNav = ({ onOpenMenu }) => {
   };
 
   return (
-    <nav className="ins-bottom-nav lg:hidden" aria-label="Main navigation">
+    <nav className="ins-bottom-nav" aria-label="Main navigation">
       {items.map(({ to, label, icon: Icon }) => (
         <NavLink
           key={to}

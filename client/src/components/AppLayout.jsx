@@ -8,6 +8,7 @@ import {
   BarChart3,
   LayoutDashboard,
   LogOut,
+  Menu,
   Settings,
   X,
 } from 'lucide-react';
@@ -187,8 +188,16 @@ const AppLayout = () => {
         <header className="sticky top-0 z-30 border-b border-slate-200/80 bg-white/90 px-4 py-3 backdrop-blur-md pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6 sm:py-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex min-w-0 items-center gap-3">
+              <button
+                type="button"
+                className="ins-touch-btn rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 max-lg:inline-flex lg:hidden"
+                onClick={() => setSidebarOpen(true)}
+                aria-label="Open menu"
+              >
+                <Menu size={20} />
+              </button>
               <div className="min-w-0">
-                <p className="truncate text-xs font-medium uppercase tracking-[0.12em] text-slate-500 lg:block">
+                <p className="hidden truncate text-xs font-medium uppercase tracking-[0.12em] text-slate-500 sm:block">
                   {companyName}
                 </p>
                 <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{pageTitle}</h1>

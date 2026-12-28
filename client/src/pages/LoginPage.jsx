@@ -81,7 +81,7 @@ const LoginPage = () => {
 
   return (
     <div className="min-h-dvh lg:grid lg:min-h-screen lg:grid-cols-2">
-      <section className="ins-hero relative overflow-hidden px-5 py-6 text-white lg:hidden">
+      <section className="ins-hero relative overflow-hidden px-5 py-6 text-white max-lg:block lg:hidden">
         <div className="ins-hero-grid absolute inset-0" aria-hidden />
         <div className="relative flex items-start gap-3">
           <BrandMark />
