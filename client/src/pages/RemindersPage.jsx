@@ -39,16 +39,21 @@ const RemindersPage = () => {
     [reminders]
   );
 
-  const loadAll = async () => {
-    const [notificationRes, reminderRes, userRes, taskRes, scheduleRes] = await Promise.all([
+  const loadCore = async () => {
+    const [notificationRes, reminderRes] = await Promise.all([
       api.get('/notifications'),
       api.get('/reminders'),
+    ]);
+    setNotifications(notificationRes.data.notifications || []);
+    setReminders(reminderRes.data.reminders || []);
+  };
+
+  const loadReferenceData = async () => {
+    const [userRes, taskRes, scheduleRes] = await Promise.all([
       api.get('/users'),
       api.get('/tasks'),
       api.get('/schedule', { params: { date: toISTDateKey(), view: 'own' } }),
     ]);
-    setNotifications(notificationRes.data.notifications || []);
-    setReminders(reminderRes.data.reminders || []);
     setUsers(userRes.data.users || []);
     setTasks(taskRes.data.tasks || []);
     setEvents(scheduleRes.data.events || []);
@@ -57,7 +62,7 @@ const RemindersPage = () => {
   useEffect(() => {
     const load = async () => {
       try {
-        await loadAll();
+        await loadCore();
       } catch (error) {
         toast.error(error.response?.data?.message || 'Unable to load reminders');
       } finally {
@@ -68,9 +73,14 @@ const RemindersPage = () => {
     load();
   }, []);
 
-  const openModal = () => {
+  const openModal = async () => {
     setForm({ ...emptyForm, userId: userIdOf(user) });
     setModalOpen(true);
+    try {
+      await loadReferenceData();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to load form data');
+    }
   };
 
   const handleCreate = async (event) => {
@@ -93,7 +103,7 @@ const RemindersPage = () => {
       await api.post('/reminders', payload);
       toast.success('Reminder created');
       setModalOpen(false);
-      await loadAll();
+      await loadCore();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to create reminder');
     } finally {
@@ -105,7 +115,7 @@ const RemindersPage = () => {
     try {
       await api.delete(`/reminders/${id}`);
       toast.success('Reminder deleted');
-      await loadAll();
+      await loadCore();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to delete reminder');
     }

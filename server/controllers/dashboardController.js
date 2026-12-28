@@ -93,11 +93,30 @@ const getDashboard = async (req, res) => {
         isArchived: { $ne: true },
       };
 
+      const employeeTaskStats = () =>
+        employeeIds.length
+          ? Task.aggregate([
+              { $match: employeeTaskBase },
+              {
+                $facet: {
+                  pending: [{ $match: { status: { $in: ACTIVE_STATUSES } } }, { $count: 'n' }],
+                  completed: [{ $match: { status: { $in: COMPLETED_STATUSES } } }, { $count: 'n' }],
+                  overdue: [
+                    { $match: { dueAt: { $lt: now }, status: { $nin: COMPLETED_STATUSES } } },
+                    { $count: 'n' },
+                  ],
+                },
+              },
+            ]).then(([row]) => ({
+              pending: row?.pending?.[0]?.n ?? 0,
+              completed: row?.completed?.[0]?.n ?? 0,
+              overdue: row?.overdue?.[0]?.n ?? 0,
+            }))
+          : Promise.resolve({ pending: 0, completed: 0, overdue: 0 });
+
       const [
         employeePendingTasks,
-        employeePendingCount,
-        employeeCompletedCount,
-        employeeOverdueCount,
+        employeeStats,
         dailyReportsToday,
         statusGroups,
         pendingTaskRequests,
@@ -110,19 +129,7 @@ const getDashboard = async (req, res) => {
               status: { $in: ACTIVE_STATUSES },
             }).sort({ dueAt: 1, createdAt: -1 })
           ),
-          employeeIds.length
-            ? Task.countDocuments({ ...employeeTaskBase, status: { $in: ACTIVE_STATUSES } })
-            : 0,
-          employeeIds.length
-            ? Task.countDocuments({ ...employeeTaskBase, status: { $in: COMPLETED_STATUSES } })
-            : 0,
-          employeeIds.length
-            ? Task.countDocuments({
-                ...employeeTaskBase,
-                dueAt: { $lt: now },
-                status: { $nin: COMPLETED_STATUSES },
-              })
-            : 0,
+          employeeTaskStats(),
           employeeIds.length
             ? DailyReport.find({ userId: { $in: employeeIds }, reportDate: todayKey })
             : [],
@@ -177,9 +184,9 @@ const getDashboard = async (req, res) => {
 
       const overdueAssigned = employeePendingTasks.filter((task) => isOverdueTask(task, now));
 
-      payload.pendingTasksCount = employeePendingCount;
-      payload.completedTasksCount = employeeCompletedCount;
-      payload.overdueTasksCount = employeeOverdueCount;
+      payload.pendingTasksCount = employeeStats.pending;
+      payload.completedTasksCount = employeeStats.completed;
+      payload.overdueTasksCount = employeeStats.overdue;
 
       payload.bossOverview = {
         employeePendingTasks: employeePendingTasks.map((task) => serializeTask(task, now)),

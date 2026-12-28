@@ -87,6 +87,8 @@ Open `http://localhost:5173`. The API runs on `http://localhost:5000`.
 
 4. Deploy. The React app and `/api` routes run on the same Vercel domain.
 
+5. For responsive production performance: use a MongoDB Atlas cluster in **Mumbai (ap-south-1)** if possible, keep **Network Access** open to `0.0.0.0/0` (Vercel has no fixed IPs), and confirm `vercel.json` deploys API functions in **bom1** near Atlas. The first request after idle may take a few seconds (serverless cold start); later requests should be much faster.
+
 ## Demo accounts
 
 | Role | User ID | Password |

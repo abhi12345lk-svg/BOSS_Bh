@@ -55,16 +55,20 @@ app.use(
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
 
-let lastReminderRun = 0;
-app.use((req, res, next) => {
-  if (Date.now() - lastReminderRun > 60 * 1000) {
-    lastReminderRun = Date.now();
-    runReminderJobs().catch((error) => {
-      console.error('Reminder job failed:', error.message);
-    });
-  }
-  next();
-});
+// On Vercel, reminder jobs run only via /api/internal/reminders cron — not per HTTP request.
+const runRemindersOnTraffic = !process.env.VERCEL;
+if (runRemindersOnTraffic) {
+  let lastReminderRun = 0;
+  app.use((req, res, next) => {
+    if (Date.now() - lastReminderRun > 60 * 1000) {
+      lastReminderRun = Date.now();
+      runReminderJobs().catch((error) => {
+        console.error('Reminder job failed:', error.message);
+      });
+    }
+    next();
+  });
+}
 
 app.get('/uploads/:filename', serveUploadedFile);
 
