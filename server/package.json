@@ -2,7 +2,7 @@
   "name": "workdesk-server",
   "version": "1.0.0",
   "private": true,
-  "description": "WorkDesk API — Boss and Business Head work desk",
+  "description": "BOSS_Bh API — Boss and Business Head",
   "main": "index.js",
   "scripts": {
     "start": "node index.js",

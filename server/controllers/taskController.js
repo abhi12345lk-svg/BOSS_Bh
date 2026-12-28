@@ -5,14 +5,17 @@ const TaskComment = require('../models/TaskComment');
 const ActivityLog = require('../models/ActivityLog');
 const { logActivity } = require('../utils/activityLogger');
 const { createNotification } = require('../utils/notifyHelper');
+const { getIstDayBounds } = require('../utils/dateRange');
 const {
   COMPLETED_STATUSES,
+  ACTIVE_STATUSES,
   idsEqual,
   escapeRegex,
   parseDate,
   serializeTask,
   canViewTask,
   resolveReminderAt,
+  isTaskActiveOnDate,
 } = require('../utils/taskHelpers');
 
 const populateTask = (query) =>
@@ -23,6 +26,29 @@ const loadTask = (id) => populateTask(Task.findById(id));
 const findUserById = async (id) => User.findOne({ _id: id, isActive: true });
 
 const getBossUser = async () => User.findOne({ role: 'BOSS', isActive: true });
+
+const recordStatusRemark = async ({ taskId, userId, text, remarkType }) => {
+  const comment = String(text || '').trim();
+  if (!comment) return;
+  await TaskComment.create({
+    taskId,
+    userId,
+    comment,
+    remarkType: remarkType || 'GENERAL',
+  });
+};
+
+const requireEmployeeRemark = (user, task, remark) => {
+  const isAssignee = idsEqual(task.assignedTo, user._id);
+  const isBoss = user.role === 'BOSS';
+  const isPersonal = idsEqual(task.assignedBy, user._id) && isAssignee;
+  if (isBoss && isPersonal) return null;
+  if (!isAssignee) return null;
+  if (!String(remark || '').trim()) {
+    return 'A remark is required when you update task status';
+  }
+  return null;
+};
 
 const createTaskReminder = async ({ task, userId, reminderPreset, customRemindAt }) => {
   const remindAt = resolveReminderAt({
@@ -88,6 +114,41 @@ const listTasks = async (req, res) => {
       filter.requestStatus = 'PENDING';
     }
 
+    if (normalizedView === 'today') {
+      const { start, end } = getIstDayBounds(now);
+      const todayTasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
+      const filtered = todayTasks.filter((task) => isTaskActiveOnDate(task, start, end, now));
+      return res.json({
+        tasks: filtered.map((task) => serializeTask(task, now)),
+      });
+    }
+
+    if (normalizedView === 'upcoming') {
+      filter.startAt = { $gt: now };
+      if (!status) filter.status = { $in: ACTIVE_STATUSES };
+    }
+
+    if (normalizedView === 'completed') {
+      filter.status = filter.status || { $in: ['COMPLETED', 'REVIEWED'] };
+    }
+
+    if (normalizedView === 'in_progress') {
+      filter.status = 'IN_PROGRESS';
+    }
+
+    if (normalizedView === 'delayed') {
+      filter.status = 'DELAYED';
+    }
+
+    if (normalizedView === 'assigned' && req.user.role === 'BOSS') {
+      filter.assignedTo = { $ne: req.user._id };
+    }
+
+    if (normalizedView === 'personal' && req.user.role === 'BOSS') {
+      filter.assignedTo = req.user._id;
+      filter.assignedBy = req.user._id;
+    }
+
     const tasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
 
     return res.json({
@@ -139,12 +200,56 @@ const getTask = async (req, res) => {
   }
 };
 
+const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
+  const rawIds = Array.isArray(assignedToIds) ? assignedToIds : assignedTo ? [assignedTo] : [];
+  const uniqueIds = [...new Set(rawIds.map((id) => String(id)).filter(Boolean))];
+
+  if (!uniqueIds.length) {
+    return [{ assignee: user, isRequest: false, requestStatus: 'NONE' }];
+  }
+
+  const plans = [];
+
+  for (const id of uniqueIds) {
+    const assignee = await findUserById(id);
+    if (!assignee) {
+      return { error: 'One or more assignees were not found', status: 400 };
+    }
+
+    let isRequest = false;
+    let requestStatus = 'NONE';
+
+    if (user.role === 'BOSS') {
+      if (!['BOSS', 'BUSINESS_HEAD'].includes(assignee.role)) {
+        return { error: 'Admin can assign tasks only to Admin or Employee accounts', status: 400 };
+      }
+    } else if (user.role === 'BUSINESS_HEAD') {
+      if (idsEqual(assignee._id, user._id)) {
+        isRequest = false;
+      } else if (assignee.role === 'BOSS') {
+        if (uniqueIds.length > 1) {
+          return { error: 'Send only one request to the Admin at a time', status: 400 };
+        }
+        isRequest = true;
+        requestStatus = 'PENDING';
+      } else {
+        return { error: 'Employee can create personal tasks or send a request to the Admin', status: 403 };
+      }
+    }
+
+    plans.push({ assignee, isRequest, requestStatus });
+  }
+
+  return { plans };
+};
+
 const createTask = async (req, res) => {
   try {
     const {
       title,
       description,
       assignedTo,
+      assignedToIds,
       priority,
       startAt,
       dueAt,
@@ -156,76 +261,72 @@ const createTask = async (req, res) => {
       return res.status(400).json({ message: 'Title is required' });
     }
 
-    const assignee = assignedTo ? await findUserById(assignedTo) : req.user;
-
-    if (!assignee) {
-      return res.status(400).json({ message: 'Assigned user was not found' });
+    const planResult = await buildAssigneePlan(req.user, assignedTo, assignedToIds);
+    if (planResult.error) {
+      return res.status(planResult.status).json({ message: planResult.error });
     }
 
-    let isRequest = false;
-    let requestStatus = 'NONE';
+    const created = [];
 
-    if (req.user.role === 'BOSS') {
-      if (!['BOSS', 'BUSINESS_HEAD'].includes(assignee.role)) {
-        return res.status(400).json({ message: 'Boss can assign tasks only to Boss or Business Head' });
-      }
-    } else if (req.user.role === 'BUSINESS_HEAD') {
-      if (idsEqual(assignee._id, req.user._id)) {
-        isRequest = false;
-        requestStatus = 'NONE';
-      } else if (assignee.role === 'BOSS') {
-        isRequest = true;
-        requestStatus = 'PENDING';
-      } else {
-        return res.status(403).json({ message: 'Business Head can assign tasks only to self or request the Boss' });
-      }
-    }
+    for (const plan of planResult.plans) {
+      const { assignee, isRequest, requestStatus } = plan;
 
-    const task = await Task.create({
-      title: String(title).trim(),
-      description: description || '',
-      assignedBy: req.user._id,
-      assignedTo: assignee._id,
-      priority: ['HIGH', 'MEDIUM', 'LOW'].includes(priority) ? priority : 'MEDIUM',
-      status: 'PENDING',
-      isRequest,
-      requestStatus,
-      startAt: parseDate(startAt),
-      dueAt: parseDate(dueAt),
-    });
-
-    await createTaskReminder({
-      task,
-      userId: assignee._id,
-      reminderPreset,
-      customRemindAt,
-    });
-
-    await logActivity({
-      userId: req.user._id,
-      action: isRequest ? 'TASK_REQUEST_CREATED' : 'TASK_CREATED',
-      entityType: 'Task',
-      entityId: task._id,
-    });
-
-    if (isRequest) {
-      await createNotification({
-        userId: assignee._id,
-        title: 'New task request',
-        message: `${req.user.name} requested: ${task.title}`,
-        type: 'TASK_REQUEST',
+      const task = await Task.create({
+        title: String(title).trim(),
+        description: description || '',
+        assignedBy: req.user._id,
+        assignedTo: assignee._id,
+        priority: ['HIGH', 'MEDIUM', 'LOW'].includes(priority) ? priority : 'MEDIUM',
+        status: 'PENDING',
+        isRequest,
+        requestStatus,
+        startAt: parseDate(startAt),
+        dueAt: parseDate(dueAt),
       });
-    } else if (!idsEqual(assignee._id, req.user._id)) {
-      await createNotification({
+
+      await createTaskReminder({
+        task,
         userId: assignee._id,
-        title: 'New task assigned',
-        message: `${req.user.name} assigned you: ${task.title}`,
-        type: 'TASK_ASSIGNED',
+        reminderPreset,
+        customRemindAt,
       });
+
+      await logActivity({
+        userId: req.user._id,
+        action: isRequest ? 'TASK_REQUEST_CREATED' : 'TASK_CREATED',
+        entityType: 'Task',
+        entityId: task._id,
+      });
+
+      if (isRequest) {
+        await createNotification({
+          userId: assignee._id,
+          title: 'New task request',
+          message: `${req.user.name} requested: ${task.title}`,
+          type: 'TASK_REQUEST',
+        });
+      } else if (!idsEqual(assignee._id, req.user._id)) {
+        const startDate = task.startAt ? new Date(task.startAt) : null;
+        const isFuture = startDate && startDate > new Date();
+        await createNotification({
+          userId: assignee._id,
+          title: isFuture ? 'Task scheduled' : 'New task assigned',
+          message: isFuture
+            ? `${req.user.name} scheduled "${task.title}" for ${startDate.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`
+            : `${req.user.name} assigned you: ${task.title}`,
+          type: 'TASK_ASSIGNED',
+        });
+      }
+
+      const populated = await loadTask(task._id);
+      created.push(serializeTask(populated));
     }
 
-    const populated = await loadTask(task._id);
-    return res.status(201).json({ task: serializeTask(populated) });
+    if (created.length === 1) {
+      return res.status(201).json({ task: created[0], tasks: created });
+    }
+
+    return res.status(201).json({ tasks: created, task: created[0] });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: 'Unable to create task' });
@@ -279,12 +380,31 @@ const updateTask = async (req, res) => {
         return res.status(400).json({ message: 'Assigned user was not found' });
       }
 
+      const previousAssignee = String(task.assignedTo);
+
       if (isBoss) {
         task.assignedTo = assignee._id;
       } else if (!idsEqual(assignee._id, req.user._id)) {
-        return res.status(403).json({ message: 'Business Head cannot reassign a task to the Boss' });
+        return res.status(403).json({ message: 'Employee cannot reassign a task to the Admin' });
       } else {
         task.assignedTo = assignee._id;
+      }
+
+      if (previousAssignee !== String(task.assignedTo)) {
+        await logActivity({
+          userId: req.user._id,
+          action: 'TASK_REASSIGNED',
+          entityType: 'Task',
+          entityId: task._id,
+        });
+        if (!idsEqual(assignee._id, req.user._id)) {
+          await createNotification({
+            userId: assignee._id,
+            title: 'Task reassigned',
+            message: `${req.user.name} assigned you: ${task.title}`,
+            type: 'TASK_ASSIGNED',
+          });
+        }
       }
     }
 
@@ -325,53 +445,153 @@ const updateTaskStatus = async (req, res) => {
       return res.status(400).json({ message: 'This task request must be accepted before work can start' });
     }
 
+    const remark = req.body.remark ?? req.body.comment;
     const nextStatus = String(req.body.status || '').toUpperCase();
+    const sendBack = Boolean(req.body.sendBack);
     const isBoss = req.user.role === 'BOSS';
     const isAssignee = idsEqual(task.assignedTo, req.user._id);
     const isOwnBossTask = isBoss && isAssignee;
 
     if (!isBoss && !isAssignee) {
-      return res.status(403).json({ message: 'Only the assignee or Boss can update task status' });
+      return res.status(403).json({ message: 'Only the assignee or Admin can update task status' });
     }
 
-    if (nextStatus === 'IN_PROGRESS') {
-      if (task.status !== 'PENDING') {
-        return res.status(400).json({ message: 'Only pending tasks can be started' });
+    if (sendBack) {
+      if (!isBoss) {
+        return res.status(403).json({ message: 'Only the Admin can send a task back for more work' });
+      }
+      if (task.status !== 'COMPLETED') {
+        return res.status(400).json({ message: 'Only submitted completions can be sent back' });
+      }
+      const feedback = String(req.body.adminFeedback || remark || '').trim();
+      if (!feedback) {
+        return res.status(400).json({ message: 'Admin feedback is required when sending a task back' });
       }
       task.status = 'IN_PROGRESS';
+      task.completedAt = null;
+      task.adminFeedback = feedback;
+      await recordStatusRemark({
+        taskId: task._id,
+        userId: req.user._id,
+        text: feedback,
+        remarkType: 'ADMIN_FEEDBACK',
+      });
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Task needs more work',
+        message: `${req.user.name} returned "${task.title}" with feedback`,
+        type: 'TASK_FEEDBACK',
+      });
+    } else if (nextStatus === 'IN_PROGRESS') {
+      if (!['PENDING', 'DELAYED'].includes(task.status)) {
+        return res.status(400).json({ message: 'Only pending or delayed tasks can be started' });
+      }
+      const remarkError = requireEmployeeRemark(req.user, task, remark);
+      if (remarkError) return res.status(400).json({ message: remarkError });
+      task.status = 'IN_PROGRESS';
+      if (remark) {
+        task.latestProgressRemark = String(remark).trim();
+        await recordStatusRemark({
+          taskId: task._id,
+          userId: req.user._id,
+          text: remark,
+          remarkType: 'PROGRESS',
+        });
+      }
+    } else if (nextStatus === 'DELAYED') {
+      if (!['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status)) {
+        return res.status(400).json({ message: 'This task cannot be marked as delayed' });
+      }
+      const remarkError = requireEmployeeRemark(req.user, task, remark);
+      if (remarkError) return res.status(400).json({ message: remarkError });
+      const expectedAt = parseDate(req.body.expectedCompletionAt);
+      if (!expectedAt) {
+        return res.status(400).json({ message: 'Expected completion date and time is required' });
+      }
+      task.status = 'DELAYED';
+      task.expectedCompletionAt = expectedAt;
+      task.revisedDueAt = expectedAt;
+      task.revisedDueReason = String(remark).trim();
+      task.revisedDueStatus = 'PENDING';
+      await recordStatusRemark({
+        taskId: task._id,
+        userId: req.user._id,
+        text: remark,
+        remarkType: 'DELAY',
+      });
+      const boss = await getBossUser();
+      if (boss) {
+        await createNotification({
+          userId: boss._id,
+          title: 'Task delayed',
+          message: `${req.user.name} reported a delay on "${task.title}"`,
+          type: 'TASK_DELAY',
+        });
+      }
     } else if (nextStatus === 'COMPLETED') {
-      const canCompleteDirectly = isOwnBossTask && ['PENDING', 'IN_PROGRESS'].includes(task.status);
-      const canCompleteNormally = task.status === 'IN_PROGRESS';
+      const canCompleteDirectly = isOwnBossTask && ['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status);
+      const canCompleteNormally = ['IN_PROGRESS', 'DELAYED'].includes(task.status);
 
       if (!canCompleteDirectly && !canCompleteNormally) {
-        return res.status(400).json({ message: 'Task must be in progress before it can be completed' });
+        return res.status(400).json({ message: 'Start or resume the task before marking it completed' });
+      }
+
+      const completionText = String(req.body.completionNotes || remark || '').trim();
+      if (!isBoss || !isOwnBossTask) {
+        if (!completionText) {
+          return res.status(400).json({ message: 'Completion remark is required' });
+        }
       }
 
       task.status = 'COMPLETED';
       task.completedAt = new Date();
-      if (req.body.completionNotes !== undefined) {
-        task.completionNotes = req.body.completionNotes;
+      if (completionText) {
+        task.completionNotes = completionText;
+        await recordStatusRemark({
+          taskId: task._id,
+          userId: req.user._id,
+          text: completionText,
+          remarkType: 'COMPLETION',
+        });
       }
 
-      if (!isBoss) {
+      if (!isOwnBossTask) {
         const boss = await getBossUser();
         if (boss) {
           await createNotification({
             userId: boss._id,
-            title: 'Task ready for review',
+            title: 'Task submitted for approval',
             message: `${req.user.name} completed: ${task.title}`,
             type: 'TASK_REVIEW',
           });
         }
+      } else if (isOwnBossTask) {
+        task.status = 'REVIEWED';
       }
     } else if (nextStatus === 'REVIEWED') {
       if (!isBoss) {
-        return res.status(403).json({ message: 'Only the Boss can approve a completed task' });
+        return res.status(403).json({ message: 'Only the Admin can approve a completed task' });
       }
       if (task.status !== 'COMPLETED') {
-        return res.status(400).json({ message: 'Only completed tasks can be reviewed' });
+        return res.status(400).json({ message: 'Only completed tasks can be approved' });
       }
+      const feedback = String(req.body.adminFeedback || remark || '').trim();
       task.status = 'REVIEWED';
+      if (feedback) {
+        task.adminFeedback = feedback;
+        await recordStatusRemark({
+          taskId: task._id,
+          userId: req.user._id,
+          text: feedback,
+          remarkType: 'ADMIN_FEEDBACK',
+        });
+      }
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Task approved',
+        message: `${req.user.name} approved "${task.title}"`,
+        type: 'TASK_APPROVED',
+      });
     } else {
       return res.status(400).json({ message: 'Unsupported status change' });
     }
@@ -380,7 +600,7 @@ const updateTaskStatus = async (req, res) => {
 
     await logActivity({
       userId: req.user._id,
-      action: `TASK_STATUS_${task.status}`,
+      action: sendBack ? 'TASK_SENT_BACK' : `TASK_STATUS_${task.status}`,
       entityType: 'Task',
       entityId: task._id,
     });
@@ -390,6 +610,74 @@ const updateTaskStatus = async (req, res) => {
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: 'Unable to update task status' });
+  }
+};
+
+const handleRevisedDue = async (req, res) => {
+  try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can review revised deadlines' });
+    }
+
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found' });
+    }
+
+    if (task.revisedDueStatus !== 'PENDING' || !task.revisedDueAt) {
+      return res.status(400).json({ message: 'There is no pending revised deadline on this task' });
+    }
+
+    const action = String(req.body.action || '').toUpperCase();
+    const feedback = String(req.body.adminFeedback || '').trim();
+
+    if (action === 'APPROVE') {
+      task.dueAt = task.revisedDueAt;
+      task.revisedDueStatus = 'APPROVED';
+      task.overdueNotified = false;
+      if (task.status === 'DELAYED') {
+        task.status = 'IN_PROGRESS';
+      }
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Revised deadline approved',
+        message: `New due time for "${task.title}" was approved`,
+        type: 'TASK_REVISION',
+      });
+    } else if (action === 'REJECT') {
+      task.revisedDueStatus = 'REJECTED';
+      if (feedback) {
+        task.adminFeedback = feedback;
+        await recordStatusRemark({
+          taskId: task._id,
+          userId: req.user._id,
+          text: feedback,
+          remarkType: 'REVISION',
+        });
+      }
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Revised deadline rejected',
+        message: feedback || `Admin did not approve the new timeline for "${task.title}"`,
+        type: 'TASK_REVISION',
+      });
+    } else {
+      return res.status(400).json({ message: 'Action must be APPROVE or REJECT' });
+    }
+
+    await task.save();
+    await logActivity({
+      userId: req.user._id,
+      action: action === 'APPROVE' ? 'TASK_REVISED_DUE_APPROVED' : 'TASK_REVISED_DUE_REJECTED',
+      entityType: 'Task',
+      entityId: task._id,
+    });
+
+    const populated = await loadTask(task._id);
+    return res.json({ task: serializeTask(populated) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to update revised deadline' });
   }
 };
 
@@ -640,6 +928,7 @@ module.exports = {
   createTask,
   updateTask,
   updateTaskStatus,
+  handleRevisedDue,
   handleRequestAction,
   cancelTask,
   addAttachments,

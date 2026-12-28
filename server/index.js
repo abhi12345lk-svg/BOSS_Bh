@@ -11,7 +11,7 @@ const start = async () => {
     await connectDB();
     startReminderCron();
     app.listen(PORT, () => {
-      console.log(`WorkDesk API running on http://localhost:${PORT}`);
+      console.log(`API running on http://localhost:${PORT}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error.message);

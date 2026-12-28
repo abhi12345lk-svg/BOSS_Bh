@@ -1,6 +1,6 @@
-# WorkDesk (BOSS_Bh)
+# Inext Software Solutions (BOSS_Bh)
 
-Boss–Business Head work desk. Two roles only: `BOSS` and `BUSINESS_HEAD`.
+Internal app for **Inext Software Solutions**, Raipur. Two roles only: `BOSS` and `BUSINESS_HEAD`.
 
 Repo: [https://github.com/abhi12345lk-svg/BOSS_Bh](https://github.com/abhi12345lk-svg/BOSS_Bh)
 
@@ -29,8 +29,10 @@ BOSS_Bh/
 ```bash
 git clone https://github.com/abhi12345lk-svg/BOSS_Bh.git
 cd BOSS_Bh
-npm run install:all
+npm run install
 ```
+
+After `npm install` at the repo root, `postinstall` also installs dependencies in `server/` and `client/`.
 
 2. Create local env files from the examples:
 
@@ -54,16 +56,20 @@ cp client/.env.example client/.env
 
 ```bash
 npm run seed
+npm run dev
 ```
 
-Then in two terminals:
-
-```bash
-npm run dev:server
-npm run dev:client
-```
+`npm run dev` starts the API and the React app together from the repo root. You can also use two terminals with `npm run dev:server` and `npm run dev:client`.
 
 Open `http://localhost:5173`. The API runs on `http://localhost:5000`.
+
+### Common local issues
+
+| Problem | Meaning | Fix |
+| --- | --- | --- |
+| `Missing script: "dev"` at repo root | Root had no `dev` before; only `dev:server` / `dev:client` existed | From `Boss-Bh`, run `npm run dev` |
+| `Port 5173 is already in use` | Vite is already running (another terminal or an old dev server) | Open `http://localhost:5173` — do not start `client` again. To restart, stop the other terminal first. |
+| `npm i` only audits 1 package at root | Dependencies live in `server/` and `client/` | Run `npm run install` from the repo root |
 
 ## Vercel setup
 
@@ -83,10 +89,13 @@ Open `http://localhost:5173`. The API runs on `http://localhost:5000`.
 
 ## Demo accounts
 
-| Role | Email | Password |
+| Role | User ID | Password |
 | --- | --- | --- |
-| Boss | boss@workdesk.com | Boss@123 |
-| Business Head | head@workdesk.com | Head@123 |
+| Boss | `boss` | `test` |
+| Business Head (BH) | `bh` | `test` |
+| Boss (alt) | `test` or `test@test.com` | `test` |
+| Boss (legacy) | `boss@workdesk.com` | `Boss@123` |
+| Business Head (legacy) | `head@workdesk.com` | `Head@123` |
 
 ## Notes
 

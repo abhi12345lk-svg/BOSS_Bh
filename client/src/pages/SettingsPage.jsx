@@ -32,7 +32,7 @@ const SettingsPage = () => {
       dailyReportReminder: nextUser.notificationPrefs?.dailyReportReminder !== false,
     });
     setCompany({
-      companyName: nextUser.companyName || 'WorkDesk',
+      companyName: nextUser.companyName || 'Inext Software Solutions',
       timezone: nextUser.timezone || 'Asia/Kolkata',
     });
   };
@@ -281,7 +281,7 @@ const SettingsPage = () => {
 
       <div className="rounded-lg border border-slate-200 bg-white p-5">
         <h2 className="text-sm font-semibold text-slate-900">Logout</h2>
-        <p className="mt-1 text-sm text-slate-500">Sign out of WorkDesk on this device.</p>
+        <p className="mt-1 text-sm text-slate-500">Sign out of your account on this device.</p>
         <button
           type="button"
           onClick={handleLogout}

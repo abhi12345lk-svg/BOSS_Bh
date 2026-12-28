@@ -3,17 +3,32 @@ import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
 import NewTaskModal from '../components/NewTaskModal';
+import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime } from '../utils/dateUtils';
-import { priorityClass, statusClass, statusLabel } from '../utils/taskUi';
+import { displayStatusClass, displayTaskStatus, priorityClass } from '../utils/taskUi';
 
-const tabs = [
-  { id: 'all', label: 'All Tasks' },
-  { id: 'my', label: 'My Tasks' },
-  { id: 'pending', label: 'Pending' },
+const adminTabs = [
+  { id: 'all', label: 'All' },
+  { id: 'assigned', label: 'Assigned to employees' },
+  { id: 'personal', label: 'My personal' },
+  { id: 'today', label: 'Today' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'delayed', label: 'Delayed' },
   { id: 'overdue', label: 'Overdue' },
-  { id: 'requests', label: 'Task Requests' },
+  { id: 'completed', label: 'Completed' },
+  { id: 'requests', label: 'Requests' },
+];
+
+const employeeTabs = [
+  { id: 'my', label: 'My tasks' },
+  { id: 'today', label: 'Today' },
+  { id: 'upcoming', label: 'Upcoming' },
+  { id: 'pending', label: 'Pending' },
+  { id: 'delayed', label: 'Delayed' },
+  { id: 'overdue', label: 'Overdue' },
+  { id: 'completed', label: 'Completed' },
 ];
 
 const TasksPage = () => {
@@ -23,15 +38,15 @@ const TasksPage = () => {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [search, setSearch] = useState('');
-  const activeTab = searchParams.get('view') || 'all';
+  const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const tabs = isBoss ? adminTabs : employeeTabs;
+  const activeTab = searchParams.get('view') || (isBoss ? 'all' : 'my');
 
   const query = useMemo(() => {
     const params = {};
-    if (activeTab === 'my') params.view = 'my';
-    if (activeTab === 'overdue') params.view = 'overdue';
-    if (activeTab === 'requests') params.view = 'requests';
+    if (activeTab !== 'all') params.view = activeTab;
     if (activeTab === 'pending') params.status = 'PENDING';
-    if (activeTab === 'all') params.view = 'all';
     if (search.trim()) params.search = search.trim();
     return params;
   }, [activeTab, search]);
@@ -56,13 +71,31 @@ const TasksPage = () => {
     await loadTasks();
   };
 
-  const handleStatus = async (task, status) => {
+  const openStatusPrompt = (task, status) => {
+    const isPersonalBoss =
+      isBoss &&
+      String(task.assignedBy?.id || task.assignedBy?._id) === String(user?.id || user?._id) &&
+      String(task.assignedTo?.id || task.assignedTo?._id) === String(user?.id || user?._id);
+
+    if (isPersonalBoss && ['IN_PROGRESS', 'COMPLETED'].includes(status)) {
+      submitStatusUpdate(task, { status });
+      return;
+    }
+
+    setStatusModal({ open: true, task, status });
+  };
+
+  const submitStatusUpdate = async (task, payload) => {
+    setStatusSubmitting(true);
     try {
-      await api.patch(`/tasks/${task._id}/status`, { status });
+      await api.patch(`/tasks/${task._id}/status`, payload);
       toast.success('Task updated');
+      setStatusModal({ open: false, task: null, status: '' });
       await refresh();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update status');
+    } finally {
+      setStatusSubmitting(false);
     }
   };
 
@@ -91,14 +124,18 @@ const TasksPage = () => {
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900">Tasks</h1>
-          <p className="mt-1 text-sm text-slate-500">Assign, track, and review work in IST.</p>
+          <p className="mt-1 text-sm text-slate-500">
+            {isBoss
+              ? 'Create personal work, assign employees, and review remarks and completion.'
+              : 'View assigned work, update status, and submit mandatory remarks.'}
+          </p>
         </div>
         <button
           type="button"
           onClick={() => setModalOpen(true)}
           className="bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800"
         >
-          New Task
+          {isBoss ? 'New task / assignment' : 'New personal task'}
         </button>
       </div>
 
@@ -107,7 +144,12 @@ const TasksPage = () => {
           <button
             key={tab.id}
             type="button"
-            onClick={() => setSearchParams(tab.id === 'all' ? {} : { view: tab.id })}
+            onClick={() =>
+              setSearchParams(
+                tab.id === (isBoss ? 'all' : 'my') ? {} : { view: tab.id },
+                { replace: true }
+              )
+            }
             className={`border px-3 py-1.5 text-sm ${
               activeTab === tab.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
             }`}
@@ -139,9 +181,13 @@ const TasksPage = () => {
                       {task.title}
                     </Link>
                     <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
-                    <span className={`border px-2 py-0.5 text-xs ${statusClass(task.status)}`}>{statusLabel(task.status)}</span>
-                    {task.isOverdue && (
-                      <span className="border border-red-200 bg-red-50 px-2 py-0.5 text-xs text-red-700">Overdue</span>
+                    <span className={`border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
+                      {displayTaskStatus(task)}
+                    </span>
+                    {task.revisedDueStatus === 'PENDING' && (
+                      <span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+                        Revised due pending
+                      </span>
                     )}
                     {task.isRequest && task.requestStatus === 'PENDING' && (
                       <span className="border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">Request</span>
@@ -157,7 +203,7 @@ const TasksPage = () => {
                   task={task}
                   user={user}
                   isBoss={isBoss}
-                  onStatus={handleStatus}
+                  onStatusPrompt={openStatusPrompt}
                   onCancel={handleCancel}
                   onRequestAction={handleRequestAction}
                   compact
@@ -168,6 +214,13 @@ const TasksPage = () => {
       </div>
 
       <NewTaskModal open={modalOpen} onClose={() => setModalOpen(false)} onCreated={refresh} />
+      <StatusUpdateModal
+        open={statusModal.open}
+        status={statusModal.status}
+        submitting={statusSubmitting}
+        onClose={() => setStatusModal({ open: false, task: null, status: '' })}
+        onSubmit={(payload) => submitStatusUpdate(statusModal.task, payload)}
+      />
     </div>
   );
 };

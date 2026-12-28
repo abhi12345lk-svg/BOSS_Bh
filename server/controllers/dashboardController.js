@@ -73,7 +73,8 @@ const getDashboard = async (req, res) => {
     if (req.user.role === 'BOSS') {
       const businessHead = await User.findOne({ role: 'BUSINESS_HEAD', isActive: true });
 
-      const [bhPendingTasks, bhTodayReport, statusGroups, pendingTaskRequests] = await Promise.all([
+      const [bhPendingTasks, bhTodayReport, statusGroups, pendingTaskRequests, pendingReviews, pendingRevisions] =
+        await Promise.all([
         businessHead
           ? populateTask(
               Task.find({
@@ -95,12 +96,26 @@ const getDashboard = async (req, res) => {
             requestStatus: 'PENDING',
           }).sort({ createdAt: -1 })
         ),
+        populateTask(
+          Task.find({
+            isArchived: { $ne: true },
+            status: 'COMPLETED',
+            assignedTo: { $ne: userId },
+          }).sort({ completedAt: -1 })
+        ),
+        populateTask(
+          Task.find({
+            isArchived: { $ne: true },
+            revisedDueStatus: 'PENDING',
+          }).sort({ updatedAt: -1 })
+        ),
       ]);
 
       const allTasksSummary = {
         total: 0,
         PENDING: 0,
         IN_PROGRESS: 0,
+        DELAYED: 0,
         COMPLETED: 0,
         REVIEWED: 0,
         CANCELLED: 0,
@@ -119,6 +134,8 @@ const getDashboard = async (req, res) => {
         },
         allTasksSummary,
         pendingTaskRequests: pendingTaskRequests.map((task) => serializeTask(task, now)),
+        pendingReviews: pendingReviews.map((task) => serializeTask(task, now)),
+        pendingRevisions: pendingRevisions.map((task) => serializeTask(task, now)),
       };
     }
 

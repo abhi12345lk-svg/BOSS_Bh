@@ -1,15 +1,18 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { Download, Paperclip } from 'lucide-react';
 import api from '../api/axios';
+import StatusUpdateModal from '../components/StatusUpdateModal';
+import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime } from '../utils/dateUtils';
 import {
   activityLabel,
+  displayStatusClass,
+  displayTaskStatus,
   priorityClass,
-  statusClass,
-  statusLabel,
+  remarkTypeLabel,
   uploadsBaseUrl,
   userIdOf,
 } from '../utils/taskUi';
@@ -22,17 +25,17 @@ const TaskDetailPage = () => {
   const [comments, setComments] = useState([]);
   const [history, setHistory] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [notes, setNotes] = useState('');
   const [comment, setComment] = useState('');
-  const [savingNotes, setSavingNotes] = useState(false);
   const [postingComment, setPostingComment] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [adminFeedback, setAdminFeedback] = useState('');
+  const [statusModal, setStatusModal] = useState({ open: false, status: '' });
+  const [statusSubmitting, setStatusSubmitting] = useState(false);
 
   const applyDetail = (data) => {
     setTask(data.task);
     setComments(data.comments || []);
     setHistory(data.history || []);
-    setNotes(data.task?.completionNotes || '');
   };
 
   const loadTask = async () => {
@@ -53,46 +56,52 @@ const TaskDetailPage = () => {
 
   const currentUserId = userIdOf(user);
   const isAssignee = userIdOf(task?.assignedTo) === currentUserId;
-  const canEditNotes = Boolean(task) && (isBoss || isAssignee) && task.status !== 'CANCELLED' && !task.isArchived;
+  const isSelfPersonal =
+    userIdOf(task?.assignedBy) === currentUserId && userIdOf(task?.assignedTo) === currentUserId;
   const pendingRequest = Boolean(task?.isRequest && task?.requestStatus === 'PENDING');
-  const canChangeStatus = Boolean(task) && !pendingRequest && task.status !== 'CANCELLED' && !task.isArchived && (isBoss || isAssignee);
-
-  const statusOptions = useMemo(() => {
-    if (!task) return [];
-    const options = [{ value: task.status, label: statusLabel(task.status) }];
-
-    if (canChangeStatus && task.status === 'PENDING') {
-      options.push({ value: 'IN_PROGRESS', label: 'In progress' });
-      if (isBoss && isAssignee) {
-        options.push({ value: 'COMPLETED', label: 'Completed' });
-      }
+  const openStatusPrompt = (_targetTask, status) => {
+    if (isBoss && isSelfPersonal && status !== 'DELAYED') {
+      patchStatus({ status });
+      return;
     }
+    setStatusModal({ open: true, status });
+  };
 
-    if (canChangeStatus && task.status === 'IN_PROGRESS') {
-      options.push({ value: 'COMPLETED', label: 'Completed' });
-    }
-
-    return options;
-  }, [task, canChangeStatus, isBoss, isAssignee]);
-
-  const handleStatus = async (status) => {
-    if (!status || status === task.status) return;
+  const patchStatus = async (payload) => {
+    setStatusSubmitting(true);
     try {
-      await api.patch(`/tasks/${id}/status`, { status });
+      await api.patch(`/tasks/${id}/status`, payload);
       await loadTask();
+      setStatusModal({ open: false, status: '' });
       toast.success('Task updated');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update status');
+    } finally {
+      setStatusSubmitting(false);
     }
   };
 
   const handleApprove = async () => {
+    await patchStatus({ status: 'REVIEWED', adminFeedback });
+  };
+
+  const handleSendBack = async () => {
+    if (!adminFeedback.trim()) {
+      toast.error('Add feedback before sending the task back');
+      return;
+    }
+    await patchStatus({ sendBack: true, adminFeedback });
+    setAdminFeedback('');
+  };
+
+  const handleRevisedDue = async (action) => {
     try {
-      await api.patch(`/tasks/${id}/status`, { status: 'REVIEWED' });
+      await api.patch(`/tasks/${id}/revised-due`, { action, adminFeedback });
       await loadTask();
-      toast.success('Task approved');
+      setAdminFeedback('');
+      toast.success(action === 'APPROVE' ? 'Revised deadline approved' : 'Revised deadline rejected');
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to approve task');
+      toast.error(error.response?.data?.message || 'Unable to review revised deadline');
     }
   };
 
@@ -113,20 +122,6 @@ const TaskDetailPage = () => {
       toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to update request');
-    }
-  };
-
-  const handleSaveNotes = async (event) => {
-    event.preventDefault();
-    setSavingNotes(true);
-    try {
-      const { data } = await api.patch(`/tasks/${id}/completion-notes`, { completionNotes: notes });
-      applyDetail(data);
-      toast.success('Completion notes saved');
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to save completion notes');
-    } finally {
-      setSavingNotes(false);
     }
   };
 
@@ -169,9 +164,6 @@ const TaskDetailPage = () => {
   if (!task) return null;
 
   const fileBase = uploadsBaseUrl();
-  const isSelfPersonal =
-    userIdOf(task.assignedBy) === currentUserId && userIdOf(task.assignedTo) === currentUserId;
-  const canCancel = (isBoss || isSelfPersonal) && task.status !== 'CANCELLED' && !task.isArchived;
 
   return (
     <div className="space-y-5">
@@ -185,37 +177,36 @@ const TaskDetailPage = () => {
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="text-xl font-semibold tracking-tight text-slate-900">{task.title}</h1>
               <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
-              <span className={`border px-2 py-0.5 text-xs ${statusClass(task.status)}`}>{statusLabel(task.status)}</span>
-              {task.isOverdue && (
-                <span className="border border-red-200 bg-red-50 px-2 py-0.5 text-xs text-red-700">Overdue</span>
-              )}
+              <span className={`border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>{displayTaskStatus(task)}</span>
             </div>
             <p className="mt-4 whitespace-pre-wrap text-sm text-slate-600">{task.description || 'No description'}</p>
           </article>
 
-          <article className="border border-slate-200 bg-white p-6">
-            <h2 className="text-sm font-semibold text-slate-900">Completion Notes</h2>
-            {canEditNotes ? (
-              <form className="mt-3 space-y-3" onSubmit={handleSaveNotes}>
-                <textarea
-                  value={notes}
-                  onChange={(event) => setNotes(event.target.value)}
-                  rows={4}
-                  className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-                  placeholder="Add completion notes"
-                />
-                <button
-                  type="submit"
-                  disabled={savingNotes}
-                  className="bg-slate-900 px-3 py-1.5 text-sm text-white hover:bg-slate-800 disabled:opacity-60"
-                >
-                  {savingNotes ? 'Saving…' : 'Save notes'}
-                </button>
-              </form>
-            ) : (
-              <p className="mt-3 text-sm text-slate-600">{task.completionNotes || 'No completion notes yet.'}</p>
-            )}
-          </article>
+          {(task.latestProgressRemark || task.completionNotes || task.adminFeedback) && (
+            <article className="border border-slate-200 bg-white p-6">
+              <h2 className="text-sm font-semibold text-slate-900">Latest remarks</h2>
+              <dl className="mt-4 space-y-3 text-sm">
+                {task.latestProgressRemark && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Progress</dt>
+                    <dd className="mt-1 text-slate-700">{task.latestProgressRemark}</dd>
+                  </div>
+                )}
+                {task.completionNotes && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Completion</dt>
+                    <dd className="mt-1 text-slate-700">{task.completionNotes}</dd>
+                  </div>
+                )}
+                {task.adminFeedback && (
+                  <div>
+                    <dt className="text-xs text-slate-500">Admin feedback</dt>
+                    <dd className="mt-1 text-slate-700">{task.adminFeedback}</dd>
+                  </div>
+                )}
+              </dl>
+            </article>
+          )}
 
           <article className="border border-slate-200 bg-white p-6">
             <div className="flex items-center justify-between gap-3">
@@ -258,13 +249,18 @@ const TaskDetailPage = () => {
           </article>
 
           <article className="border border-slate-200 bg-white p-6">
-            <h2 className="text-sm font-semibold text-slate-900">Comments</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Remarks & comments</h2>
             <div className="mt-4 space-y-3">
-              {comments.length === 0 && <p className="text-sm text-slate-500">No comments yet.</p>}
+              {comments.length === 0 && <p className="text-sm text-slate-500">No remarks yet.</p>}
               {comments.map((item) => (
                 <div key={item._id} className="border border-slate-100 p-3">
                   <div className="flex items-center justify-between gap-3">
-                    <p className="text-sm font-medium text-slate-900">{item.userId?.name || 'User'}</p>
+                    <p className="text-sm font-medium text-slate-900">
+                      {item.userId?.name || 'User'}
+                      <span className="ml-2 text-xs font-normal text-slate-500">
+                        {remarkTypeLabel(item.remarkType)}
+                      </span>
+                    </p>
                     <p className="text-xs text-slate-500">{formatISTDateTime(item.createdAt)}</p>
                   </div>
                   <p className="mt-2 whitespace-pre-wrap text-sm text-slate-600">{item.comment}</p>
@@ -277,7 +273,7 @@ const TaskDetailPage = () => {
                 onChange={(event) => setComment(event.target.value)}
                 rows={3}
                 className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-                placeholder="Add a comment"
+                placeholder="Add a note or instruction"
                 required
               />
               <button
@@ -293,93 +289,101 @@ const TaskDetailPage = () => {
 
         <aside className="space-y-5">
           <article className="border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Task details</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Actions</h2>
             <div className="mt-4 space-y-4">
-              <label className="block">
-                <span className="mb-1.5 block text-xs text-slate-500">Status</span>
-                <select
-                  value={task.status}
-                  onChange={(event) => handleStatus(event.target.value)}
-                  disabled={!canChangeStatus || statusOptions.length < 2}
-                  className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900 disabled:bg-slate-50"
-                >
-                  {statusOptions.map((option) => (
-                    <option key={option.value} value={option.value}>
-                      {option.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
+              <TaskActions
+                task={task}
+                user={user}
+                isBoss={isBoss}
+                onStatusPrompt={openStatusPrompt}
+                onCancel={handleCancel}
+                onRequestAction={handleRequestAction}
+              />
 
-              {isBoss && task.status === 'COMPLETED' && (
-                <button
-                  type="button"
-                  onClick={handleApprove}
-                  className="w-full bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800"
-                >
-                  Boss Approve
-                </button>
-              )}
-
-              {isBoss && pendingRequest && (
-                <div className="flex gap-2">
+              {isBoss && task.status === 'COMPLETED' && !isSelfPersonal && (
+                <div className="space-y-3 border-t border-slate-100 pt-4">
+                  <label className="block">
+                    <span className="mb-1.5 block text-xs text-slate-500">Admin feedback (optional)</span>
+                    <textarea
+                      value={adminFeedback}
+                      onChange={(event) => setAdminFeedback(event.target.value)}
+                      rows={3}
+                      className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    />
+                  </label>
                   <button
                     type="button"
-                    onClick={() => handleRequestAction('ACCEPT')}
-                    className="flex-1 border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50"
+                    onClick={handleApprove}
+                    className="w-full bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800"
                   >
-                    Accept
+                    Approve completion
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleRequestAction('REJECT')}
-                    className="flex-1 border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50"
+                    onClick={handleSendBack}
+                    className="w-full border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                   >
-                    Reject
+                    Send back for more work
                   </button>
                 </div>
               )}
 
-              {canCancel && (
-                <button
-                  type="button"
-                  onClick={handleCancel}
-                  className="w-full border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-                >
-                  Soft Cancel
-                </button>
+              {isBoss && task.revisedDueStatus === 'PENDING' && (
+                <div className="space-y-3 border-t border-slate-100 pt-4">
+                  <p className="text-sm text-slate-700">
+                    Revised due: {formatISTDateTime(task.revisedDueAt)}
+                  </p>
+                  <p className="text-xs text-slate-500">{task.revisedDueReason}</p>
+                  <button
+                    type="button"
+                    onClick={() => handleRevisedDue('APPROVE')}
+                    className="w-full bg-slate-900 px-3 py-2 text-sm text-white hover:bg-slate-800"
+                  >
+                    Approve new deadline
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleRevisedDue('REJECT')}
+                    className="w-full border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  >
+                    Reject revision
+                  </button>
+                </div>
               )}
 
-              <div className="flex flex-wrap gap-2">
-                <span className={`border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>{task.priority}</span>
-                {task.isOverdue && (
-                  <span className="border border-red-200 bg-red-50 px-2 py-0.5 text-xs text-red-700">Overdue</span>
-                )}
-              </div>
-
-              <dl className="space-y-3 text-sm">
-                <div>
-                  <dt className="text-xs text-slate-500">Assigned by</dt>
-                  <dd className="mt-1 text-slate-900">{task.assignedBy?.name || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Assigned to</dt>
-                  <dd className="mt-1 text-slate-900">{task.assignedTo?.name || '—'}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Start (IST)</dt>
-                  <dd className="mt-1 text-slate-900">{formatISTDateTime(task.startAt)}</dd>
-                </div>
-                <div>
-                  <dt className="text-xs text-slate-500">Due (IST)</dt>
-                  <dd className="mt-1 text-slate-900">{formatISTDateTime(task.dueAt)}</dd>
-                </div>
-              </dl>
             </div>
           </article>
 
           <article className="border border-slate-200 bg-white p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Status / Activity History</h2>
+            <h2 className="text-sm font-semibold text-slate-900">Task details</h2>
+            <dl className="mt-4 space-y-3 text-sm">
+              <div>
+                <dt className="text-xs text-slate-500">Assigned by</dt>
+                <dd className="mt-1 text-slate-900">{task.assignedBy?.name || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Assigned to</dt>
+                <dd className="mt-1 text-slate-900">{task.assignedTo?.name || '—'}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Start (IST)</dt>
+                <dd className="mt-1 text-slate-900">{formatISTDateTime(task.startAt)}</dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500">Due (IST)</dt>
+                <dd className="mt-1 text-slate-900">{formatISTDateTime(task.dueAt)}</dd>
+              </div>
+              {task.expectedCompletionAt && (
+                <div>
+                  <dt className="text-xs text-slate-500">Expected completion</dt>
+                  <dd className="mt-1 text-slate-900">{formatISTDateTime(task.expectedCompletionAt)}</dd>
+                </div>
+              )}
+            </dl>
+          </article>
+
+          <article className="border border-slate-200 bg-white p-5">
+            <h2 className="text-sm font-semibold text-slate-900">History</h2>
             <ol className="mt-4 space-y-4 border-l border-slate-200 pl-4">
               {history.length === 0 && <p className="text-sm text-slate-500">No activity yet.</p>}
               {history.map((item) => (
@@ -395,6 +399,14 @@ const TaskDetailPage = () => {
           </article>
         </aside>
       </div>
+
+      <StatusUpdateModal
+        open={statusModal.open}
+        status={statusModal.status}
+        submitting={statusSubmitting}
+        onClose={() => setStatusModal({ open: false, status: '' })}
+        onSubmit={patchStatus}
+      />
     </div>
   );
 };

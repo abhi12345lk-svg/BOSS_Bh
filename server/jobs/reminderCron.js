@@ -51,8 +51,8 @@ const notifyOverdueTasks = async (now) => {
   }).populate('assignedTo', 'notificationPrefs');
 
   for (const task of overdueTasks) {
-    const prefs = task.assignedTo?.notificationPrefs || {};
-    if (prefs.taskAlerts !== false && task.assignedTo) {
+    const assigneePrefs = task.assignedTo?.notificationPrefs || {};
+    if (assigneePrefs.taskAlerts !== false && task.assignedTo) {
       await createNotification({
         userId: task.assignedTo._id || task.assignedTo,
         title: 'Task overdue',
@@ -60,7 +60,41 @@ const notifyOverdueTasks = async (now) => {
         type: 'TASK_OVERDUE',
       });
     }
+
+    const boss = await User.findOne({ role: 'BOSS', isActive: true });
+    if (boss && boss.notificationPrefs?.taskAlerts !== false) {
+      await createNotification({
+        userId: boss._id,
+        title: 'Employee task overdue',
+        message: `${task.title} is overdue`,
+        type: 'TASK_OVERDUE',
+      });
+    }
+
     task.overdueNotified = true;
+    await task.save();
+  }
+};
+
+const notifyStartedScheduledTasks = async (now) => {
+  const dueToStart = await Task.find({
+    startAt: { $lte: now },
+    startNotified: { $ne: true },
+    isArchived: { $ne: true },
+    status: { $in: ['PENDING', 'IN_PROGRESS', 'DELAYED'] },
+  }).populate('assignedTo', 'notificationPrefs');
+
+  for (const task of dueToStart) {
+    const prefs = task.assignedTo?.notificationPrefs || {};
+    if (prefs.taskAlerts !== false && task.assignedTo) {
+      await createNotification({
+        userId: task.assignedTo._id || task.assignedTo,
+        title: 'Scheduled task is active',
+        message: `"${task.title}" is now active`,
+        type: 'TASK_SCHEDULED_ACTIVE',
+      });
+    }
+    task.startNotified = true;
     await task.save();
   }
 };
@@ -96,6 +130,7 @@ const runReminderJobs = async () => {
   try {
     await dispatchDueReminders(now);
     await notifyOverdueTasks(now);
+    await notifyStartedScheduledTasks(now);
     await sendDailyReportReminders(now);
   } catch (error) {
     console.error('Reminder cron failed:', error.message);

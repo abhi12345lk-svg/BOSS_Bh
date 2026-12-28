@@ -17,6 +17,11 @@ const taskCommentSchema = new mongoose.Schema(
       required: true,
       trim: true,
     },
+    remarkType: {
+      type: String,
+      enum: ['GENERAL', 'PROGRESS', 'COMPLETION', 'DELAY', 'ADMIN_FEEDBACK', 'REVISION'],
+      default: 'GENERAL',
+    },
   },
   { timestamps: true }
 );

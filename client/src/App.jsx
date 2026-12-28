@@ -9,6 +9,7 @@ import SchedulePage from './pages/SchedulePage';
 import SettingsPage from './pages/SettingsPage';
 import TaskDetailPage from './pages/TaskDetailPage';
 import TasksPage from './pages/TasksPage';
+import TaskReportsPage from './pages/TaskReportsPage';
 
 const App = () => (
   <Routes>
@@ -20,6 +21,7 @@ const App = () => (
         <Route path="/tasks/:id" element={<TaskDetailPage />} />
         <Route path="/reports" element={<DailyReportsPage />} />
         <Route path="/daily-reports" element={<DailyReportsPage />} />
+        <Route path="/task-reports" element={<TaskReportsPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/reminders" element={<RemindersPage />} />
         <Route path="/settings" element={<SettingsPage />} />

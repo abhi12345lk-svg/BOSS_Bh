@@ -69,7 +69,7 @@ app.use((req, res, next) => {
 app.get('/uploads/:filename', serveUploadedFile);
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'WorkDesk API' });
+  res.json({ status: 'ok', service: 'inext-boss-bh-api' });
 });
 
 app.get('/api/internal/reminders', async (req, res) => {

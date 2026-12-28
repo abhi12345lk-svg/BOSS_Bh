@@ -86,7 +86,7 @@ const updateCompany = async (req, res) => {
 
     for (const user of users) {
       if (companyName !== undefined) {
-        user.companyName = String(companyName).trim() || 'WorkDesk';
+        user.companyName = String(companyName).trim() || 'Inext Software Solutions';
       }
       if (timezone !== undefined) {
         user.timezone = String(timezone).trim() || 'Asia/Kolkata';

@@ -51,13 +51,16 @@ const DashboardPage = () => {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-xl font-semibold tracking-tight text-slate-900">Dashboard</h1>
-        <p className="mt-1 text-sm text-slate-500">Welcome back, {user?.name}.</p>
+      <div className="page-card p-5">
+        <p className="text-sm text-slate-500">Welcome back,</p>
+        <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{user?.name}</p>
+        <p className="mt-2 text-sm text-slate-500">
+          Here is your overview for today in IST.
+        </p>
       </div>
 
       <section className="grid gap-4 lg:grid-cols-3">
-        <article className="border border-slate-200 bg-white p-5">
+        <article className="page-card p-5">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">What I have to do today</p>
           <p className="mt-2 text-2xl font-semibold text-slate-900">{pendingToday.length}</p>
           <div className="mt-4 space-y-3">
@@ -71,7 +74,7 @@ const DashboardPage = () => {
           </div>
         </article>
 
-        <article className="border border-slate-200 bg-white p-5">
+        <article className="page-card p-5">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">What is pending</p>
           <p className="mt-2 text-2xl font-semibold text-slate-900">{data.pendingTasksCount}</p>
           <p className="mt-4 text-sm text-slate-500">Open tasks still assigned to you.</p>
@@ -80,7 +83,7 @@ const DashboardPage = () => {
           </Link>
         </article>
 
-        <article className="border border-slate-200 bg-white p-5">
+        <article className="page-card p-5">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">What is scheduled next</p>
           {nextEvent ? (
             <>
@@ -96,26 +99,26 @@ const DashboardPage = () => {
       </section>
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <article className="border border-slate-200 bg-white p-4">
+        <article className="page-card p-4">
           <p className="text-xs text-slate-500">Pending tasks</p>
           <p className="mt-2 text-xl font-semibold">{data.pendingTasksCount}</p>
         </article>
-        <article className="border border-slate-200 bg-white p-4">
+        <article className="page-card p-4">
           <p className="text-xs text-slate-500">Completed tasks</p>
           <p className="mt-2 text-xl font-semibold">{data.completedTasksCount}</p>
         </article>
-        <article className="border border-slate-200 bg-white p-4">
+        <article className="page-card p-4">
           <p className="text-xs text-slate-500">Today’s meetings</p>
           <p className="mt-2 text-xl font-semibold">{data.todayMeetings?.length || 0}</p>
         </article>
-        <article className="border border-slate-200 bg-white p-4">
+        <article className="page-card p-4">
           <p className="text-xs text-slate-500">Daily report</p>
           <p className="mt-2 text-xl font-semibold capitalize">{data.todayReportStatus}</p>
         </article>
       </section>
 
       <section className="grid gap-4 lg:grid-cols-2">
-        <article className="border border-slate-200 bg-white p-5">
+        <article className="page-card p-5">
           <h2 className="text-sm font-semibold text-slate-900">Today’s Meetings</h2>
           <div className="mt-4 space-y-3">
             {(data.todayMeetings || []).length === 0 && <EmptyState text="No meetings today." />}
@@ -131,7 +134,7 @@ const DashboardPage = () => {
           </div>
         </article>
 
-        <article className="border border-slate-200 bg-white p-5">
+        <article className="page-card p-5">
           <h2 className="text-sm font-semibold text-slate-900">Upcoming Reminders</h2>
           <div className="mt-4 space-y-3">
             {(data.upcomingReminders || []).length === 0 && <EmptyState text="No upcoming reminders." />}
@@ -147,13 +150,13 @@ const DashboardPage = () => {
 
       {isBoss && data.bossOverview && (
         <section className="space-y-4">
-          <h2 className="text-lg font-semibold text-slate-900">Boss Overview</h2>
+          <h2 className="text-lg font-semibold text-slate-900">Admin overview</h2>
 
           <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
             {Object.entries(data.bossOverview.allTasksSummary || {})
               .filter(([key]) => key !== 'total')
               .map(([key, value]) => (
-                <article key={key} className="border border-slate-200 bg-white p-4">
+                <article key={key} className="page-card p-4">
                   <p className="text-xs text-slate-500">{statusLabel(key)}</p>
                   <p className="mt-2 text-xl font-semibold">{value}</p>
                 </article>
@@ -161,11 +164,11 @@ const DashboardPage = () => {
           </div>
 
           <div className="grid gap-4 lg:grid-cols-2">
-            <article className="border border-slate-200 bg-white p-5">
-              <h3 className="text-sm font-semibold text-slate-900">Business Head Pending Tasks</h3>
+            <article className="page-card p-5">
+              <h3 className="text-sm font-semibold text-slate-900">Employee pending tasks</h3>
               <div className="mt-4 space-y-3">
                 {(data.bossOverview.bhPendingTasks || []).length === 0 && (
-                  <EmptyState text="Business Head has no pending tasks." />
+                  <EmptyState text="Employees have no pending tasks." />
                 )}
                 {(data.bossOverview.bhPendingTasks || []).map((task) => (
                   <Link key={task._id} to={`/tasks/${task._id}`} className="block border border-slate-100 p-3 hover:bg-slate-50">
@@ -179,8 +182,8 @@ const DashboardPage = () => {
               </div>
             </article>
 
-            <article className="border border-slate-200 bg-white p-5">
-              <h3 className="text-sm font-semibold text-slate-900">Business Head Daily Report</h3>
+            <article className="page-card p-5">
+              <h3 className="text-sm font-semibold text-slate-900">Employee daily report</h3>
               <p className="mt-3 text-sm capitalize text-slate-700">{data.bossOverview.bhTodayReport?.status}</p>
               <p className="mt-2 text-sm text-slate-500">
                 {data.bossOverview.bhTodayReport?.status === 'submitted'
@@ -190,8 +193,42 @@ const DashboardPage = () => {
             </article>
           </div>
 
-          <article className="border border-slate-200 bg-white p-5">
-            <h3 className="text-sm font-semibold text-slate-900">Pending Task Requests</h3>
+          <article className="page-card p-5">
+            <h3 className="text-sm font-semibold text-slate-900">Awaiting approval</h3>
+            <div className="mt-4 space-y-3">
+              {(data.bossOverview.pendingReviews || []).length === 0 && (
+                <EmptyState text="No tasks waiting for approval." />
+              )}
+              {(data.bossOverview.pendingReviews || []).map((task) => (
+                <Link key={task._id} to={`/tasks/${task._id}`} className="block border border-slate-100 p-3 hover:bg-slate-50">
+                  <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </article>
+
+          <article className="page-card p-5">
+            <h3 className="text-sm font-semibold text-slate-900">Revised deadlines</h3>
+            <div className="mt-4 space-y-3">
+              {(data.bossOverview.pendingRevisions || []).length === 0 && (
+                <EmptyState text="No revised completion dates pending." />
+              )}
+              {(data.bossOverview.pendingRevisions || []).map((task) => (
+                <Link key={task._id} to={`/tasks/${task._id}`} className="block border border-slate-100 p-3 hover:bg-slate-50">
+                  <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {task.assignedTo?.name} · proposed {formatISTDateTime(task.revisedDueAt)}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </article>
+
+          <article className="page-card p-5">
+            <h3 className="text-sm font-semibold text-slate-900">Pending task requests</h3>
             <div className="mt-4 space-y-3">
               {(data.bossOverview.pendingTaskRequests || []).length === 0 && (
                 <EmptyState text="No pending task requests." />

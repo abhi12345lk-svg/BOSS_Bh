@@ -29,7 +29,7 @@ const userSchema = new mongoose.Schema(
     },
     companyName: {
       type: String,
-      default: 'WorkDesk',
+      default: 'Inext Software Solutions',
     },
     companyLogo: {
       type: String,

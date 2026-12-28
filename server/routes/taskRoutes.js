@@ -8,6 +8,7 @@ const {
   createTask,
   updateTask,
   updateTaskStatus,
+  handleRevisedDue,
   handleRequestAction,
   cancelTask,
   addAttachments,
@@ -27,6 +28,7 @@ router.post('/:id/attachments', uploadTaskFiles, addAttachments);
 router.post('/:id/comments', addComment);
 router.patch('/:id/completion-notes', updateCompletionNotes);
 router.patch('/:id/status', updateTaskStatus);
+router.patch('/:id/revised-due', authorizeRoles('BOSS'), handleRevisedDue);
 router.patch('/:id/request-action', authorizeRoles('BOSS'), handleRequestAction);
 router.patch('/:id/cancel', cancelTask);
 

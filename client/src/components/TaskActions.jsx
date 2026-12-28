@@ -1,6 +1,14 @@
 import { userIdOf } from '../utils/taskUi';
 
-const TaskActions = ({ task, user, isBoss, onStatus, onCancel, onRequestAction, compact = false }) => {
+const TaskActions = ({
+  task,
+  user,
+  isBoss,
+  onStatusPrompt,
+  onCancel,
+  onRequestAction,
+  compact = false,
+}) => {
   const currentUserId = userIdOf(user);
   const assignedToId = userIdOf(task.assignedTo);
   const assignedById = userIdOf(task.assignedBy);
@@ -15,6 +23,8 @@ const TaskActions = ({ task, user, isBoss, onStatus, onCancel, onRequestAction, 
     return null;
   }
 
+  const employeeWorkflow = !isBoss || (isAssignee && !isSelfPersonal);
+
   return (
     <div className="flex flex-wrap gap-2">
       {isBoss && pendingRequest && (
@@ -28,27 +38,28 @@ const TaskActions = ({ task, user, isBoss, onStatus, onCancel, onRequestAction, 
         </>
       )}
 
-      {!pendingRequest && (isBoss || isAssignee) && task.status === 'PENDING' && (
-        <button type="button" className={buttonClass} onClick={() => onStatus(task, 'IN_PROGRESS')}>
-          Start
+      {!pendingRequest && (isBoss || isAssignee) && ['PENDING', 'DELAYED'].includes(task.status) && (
+        <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'IN_PROGRESS')}>
+          {task.status === 'DELAYED' ? 'Resume' : 'Start'}
         </button>
       )}
 
-      {!pendingRequest && (isBoss || isAssignee) && task.status === 'IN_PROGRESS' && (
-        <button type="button" className={buttonClass} onClick={() => onStatus(task, 'COMPLETED')}>
+      {!pendingRequest && (isBoss || isAssignee) && ['IN_PROGRESS', 'DELAYED'].includes(task.status) && (
+        <>
+          <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'COMPLETED')}>
+            {employeeWorkflow ? 'Submit' : 'Complete'}
+          </button>
+          {employeeWorkflow && task.status !== 'DELAYED' && (
+            <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'DELAYED')}>
+              Delayed
+            </button>
+          )}
+        </>
+      )}
+
+      {!pendingRequest && isBoss && isSelfPersonal && task.status === 'PENDING' && (
+        <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'COMPLETED')}>
           Complete
-        </button>
-      )}
-
-      {!pendingRequest && isBoss && isAssignee && task.status === 'PENDING' && (
-        <button type="button" className={buttonClass} onClick={() => onStatus(task, 'COMPLETED')}>
-          Complete
-        </button>
-      )}
-
-      {isBoss && task.status === 'COMPLETED' && (
-        <button type="button" className={buttonClass} onClick={() => onStatus(task, 'REVIEWED')}>
-          Approve
         </button>
       )}
 

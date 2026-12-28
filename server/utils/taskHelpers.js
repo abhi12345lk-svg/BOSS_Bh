@@ -1,5 +1,5 @@
 const COMPLETED_STATUSES = ['COMPLETED', 'REVIEWED', 'CANCELLED'];
-const ACTIVE_STATUSES = ['PENDING', 'IN_PROGRESS'];
+const ACTIVE_STATUSES = ['PENDING', 'IN_PROGRESS', 'DELAYED'];
 const REMINDER_OFFSETS_MS = {
   '5m': 5 * 60 * 1000,
   '15m': 15 * 60 * 1000,
@@ -13,6 +13,20 @@ const isOverdueTask = (task, now = new Date()) =>
   Boolean(task?.dueAt) &&
   new Date(task.dueAt) < now &&
   !COMPLETED_STATUSES.includes(task.status);
+
+const isUpcomingTask = (task, now = new Date()) => {
+  if (!task?.startAt || COMPLETED_STATUSES.includes(task.status)) return false;
+  return new Date(task.startAt) > now;
+};
+
+const isTaskActiveOnDate = (task, start, end, now = new Date()) => {
+  const due = task.dueAt ? new Date(task.dueAt) : null;
+  const startAt = task.startAt ? new Date(task.startAt) : null;
+  if (due && due >= start && due <= end) return true;
+  if (startAt && startAt >= start && startAt <= end) return true;
+  if (due && due < now && ACTIVE_STATUSES.includes(task.status)) return true;
+  return false;
+};
 
 const escapeRegex = (value) => String(value).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
@@ -28,6 +42,7 @@ const serializeTask = (task, now = new Date()) => {
     ...plain,
     id: plain._id,
     isOverdue: isOverdueTask(plain, now),
+    isUpcoming: isUpcomingTask(plain, now),
   };
 };
 
@@ -57,6 +72,8 @@ module.exports = {
   REMINDER_OFFSETS_MS,
   idsEqual,
   isOverdueTask,
+  isUpcomingTask,
+  isTaskActiveOnDate,
   escapeRegex,
   parseDate,
   serializeTask,

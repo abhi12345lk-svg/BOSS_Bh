@@ -38,7 +38,7 @@ const taskSchema = new mongoose.Schema(
     },
     status: {
       type: String,
-      enum: ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'REVIEWED', 'CANCELLED'],
+      enum: ['PENDING', 'IN_PROGRESS', 'COMPLETED', 'REVIEWED', 'CANCELLED', 'DELAYED'],
       default: 'PENDING',
     },
     isRequest: {
@@ -56,6 +56,29 @@ const taskSchema = new mongoose.Schema(
     completionNotes: {
       type: String,
       default: '',
+    },
+    latestProgressRemark: {
+      type: String,
+      default: '',
+    },
+    expectedCompletionAt: Date,
+    adminFeedback: {
+      type: String,
+      default: '',
+    },
+    revisedDueAt: Date,
+    revisedDueReason: {
+      type: String,
+      default: '',
+    },
+    revisedDueStatus: {
+      type: String,
+      enum: ['NONE', 'PENDING', 'APPROVED', 'REJECTED'],
+      default: 'NONE',
+    },
+    startNotified: {
+      type: Boolean,
+      default: false,
     },
     attachments: [attachmentSchema],
     isArchived: {
