@@ -4,15 +4,15 @@ import toast from 'react-hot-toast';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime } from '../utils/dateUtils';
-import { roleLabel, statusLabel } from '../utils/taskUi';
+import { displayTaskStatus, roleLabel, statusLabel } from '../utils/taskUi';
 
 const periods = [
-  { id: 'day', label: 'Today' },
-  { id: 'week', label: 'Last 7 days' },
-  { id: 'month', label: 'Last 30 days' },
+  { id: 'day', label: 'Today', short: 'Today' },
+  { id: 'week', label: 'Weekly', short: '7 days' },
+  { id: 'month', label: 'Monthly', short: '30 days' },
 ];
 
-const TaskReportsPage = () => {
+const TaskReportsPage = ({ embedded = false }) => {
   const { isBoss } = useAuth();
   const [period, setPeriod] = useState('week');
   const [data, setData] = useState(null);
@@ -36,60 +36,78 @@ const TaskReportsPage = () => {
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {!embedded && (
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Task reports</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Task performance</h1>
           <p className="mt-1 text-sm text-slate-500">
-            {isBoss
-              ? 'Assigned, completed, delayed, and overdue work across employees.'
-              : 'Your task performance for the selected period.'}
+            Assigned, completed, pending, overdue, and delay records from the task module.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+      )}
+
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <p className="text-sm text-slate-600">
+          Period:{' '}
+          <span className="font-medium text-slate-900">
+            {data?.range ? `${data.range.start} → ${data.range.end}` : '—'}
+          </span>
+        </p>
+        <div className="ins-tab-wrap !flex">
           {periods.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setPeriod(item.id)}
               className={`border px-3 py-1.5 text-sm ${
-                period === item.id ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+                period === item.id
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-white text-slate-700'
               }`}
             >
-              {item.label}
+              <span className="sm:hidden">{item.short}</span>
+              <span className="hidden sm:inline">{item.label}</span>
             </button>
           ))}
         </div>
       </div>
 
-      {loading && <p className="text-sm text-slate-500">Loading reports…</p>}
+      {loading && <p className="text-sm text-slate-500">Loading task reports…</p>}
 
       {!loading && data && (
         <>
-          <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-            <article className="page-card p-4">
-              <p className="text-xs text-slate-500">Total tasks</p>
-              <p className="mt-2 text-2xl font-semibold">{data.summary.total}</p>
-            </article>
-            <article className="page-card p-4">
-              <p className="text-xs text-slate-500">Completed</p>
-              <p className="mt-2 text-2xl font-semibold">{data.summary.completed}</p>
-            </article>
-            <article className="page-card p-4">
-              <p className="text-xs text-slate-500">Pending / active</p>
-              <p className="mt-2 text-2xl font-semibold">{data.summary.pending}</p>
-            </article>
-            <article className="page-card p-4">
-              <p className="text-xs text-slate-500">Completion rate</p>
-              <p className="mt-2 text-2xl font-semibold">{data.summary.completionRate}%</p>
-            </article>
+          <section className="ins-table-scroll page-card p-0">
+            <table className="min-w-[36rem] w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="px-4 py-3 font-medium">Metric</th>
+                  <th className="px-4 py-3 font-medium">Count</th>
+                </tr>
+              </thead>
+              <tbody>
+                {[
+                  ['Total tasks', data.summary.total],
+                  ['Completed / approved', data.summary.completed],
+                  ['Pending / active', data.summary.pending],
+                  ['In progress', data.summary.inProgress],
+                  ['Delayed', data.summary.delayed],
+                  ['Overdue', data.summary.overdue],
+                  ['Completion rate', `${data.summary.completionRate}%`],
+                ].map(([label, value]) => (
+                  <tr key={label} className="border-t border-slate-100">
+                    <td className="px-4 py-2.5 text-slate-700">{label}</td>
+                    <td className="px-4 py-2.5 font-semibold text-slate-900">{value}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </section>
 
           {isBoss && (
             <article className="page-card p-5">
-              <h2 className="text-sm font-semibold text-slate-900">Employee-wise performance</h2>
+              <h2 className="text-sm font-semibold text-slate-900">Employee-wise task performance</h2>
               <div className="ins-table-scroll mt-4">
-                <table className="min-w-[36rem] w-full text-left text-sm">
-                  <thead className="text-xs text-slate-500">
+                <table className="min-w-[40rem] w-full text-left text-sm">
+                  <thead className="text-xs uppercase tracking-wide text-slate-500">
                     <tr>
                       <th className="pb-2 pr-4 font-medium">Employee</th>
                       <th className="pb-2 pr-4 font-medium">Total</th>
@@ -100,17 +118,24 @@ const TaskReportsPage = () => {
                     </tr>
                   </thead>
                   <tbody>
+                    {(data.byEmployee || []).length === 0 && (
+                      <tr>
+                        <td colSpan={6} className="py-4 text-slate-500">
+                          No assigned tasks in this period.
+                        </td>
+                      </tr>
+                    )}
                     {(data.byEmployee || []).map((row) => (
                       <tr key={row.user?._id || row.user?.id} className="border-t border-slate-100">
-                        <td className="py-2 pr-4">
-                          {row.user?.name || '—'}
-                          <span className="ml-2 text-xs text-slate-500">{roleLabel(row.user?.role)}</span>
+                        <td className="py-2.5 pr-4">
+                          <span className="font-medium text-slate-900">{row.user?.name || '—'}</span>
+                          <span className="mt-0.5 block text-xs text-slate-500">{roleLabel(row.user?.role)}</span>
                         </td>
-                        <td className="py-2 pr-4">{row.total}</td>
-                        <td className="py-2 pr-4">{row.completed}</td>
-                        <td className="py-2 pr-4">{row.pending}</td>
-                        <td className="py-2 pr-4">{row.delayed}</td>
-                        <td className="py-2">{row.overdue}</td>
+                        <td className="py-2.5 pr-4">{row.total}</td>
+                        <td className="py-2.5 pr-4">{row.completed}</td>
+                        <td className="py-2.5 pr-4">{row.pending}</td>
+                        <td className="py-2.5 pr-4">{row.delayed}</td>
+                        <td className="py-2.5">{row.overdue}</td>
                       </tr>
                     ))}
                   </tbody>
@@ -120,26 +145,55 @@ const TaskReportsPage = () => {
           )}
 
           <article className="page-card p-5">
-            <h2 className="text-sm font-semibold text-slate-900">Delays & revised timelines</h2>
-            <div className="mt-4 space-y-3">
-              {(data.delayRecords || []).length === 0 && (
-                <p className="text-sm text-slate-500">No delay records in this period.</p>
-              )}
-              {(data.delayRecords || []).map((item) => (
-                <div key={item.taskId} className="border border-slate-100 p-3">
-                  <Link to={`/tasks/${item.taskId}`} className="text-sm font-medium text-slate-900 hover:underline">
-                    {item.title}
-                  </Link>
-                  <p className="mt-1 text-xs text-slate-500">
-                    {item.assignee?.name || 'Assignee'} · {statusLabel(item.status)} · Due {formatISTDateTime(item.dueAt)}
-                  </p>
-                  {item.revisedDueReason && (
-                    <p className="mt-2 text-sm text-slate-600">{item.revisedDueReason}</p>
+            <h2 className="text-sm font-semibold text-slate-900">Delays, revised deadlines & remarks</h2>
+            <div className="ins-table-scroll mt-4">
+              <table className="min-w-[44rem] w-full text-left text-sm">
+                <thead className="text-xs uppercase tracking-wide text-slate-500">
+                  <tr>
+                    <th className="pb-2 pr-3 font-medium">Task</th>
+                    <th className="pb-2 pr-3 font-medium">Employee</th>
+                    <th className="pb-2 pr-3 font-medium">Status</th>
+                    <th className="pb-2 pr-3 font-medium">Due</th>
+                    <th className="pb-2 font-medium">Delay / revision note</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {(data.delayRecords || []).length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-4 text-slate-500">
+                        No delay records in this period.
+                      </td>
+                    </tr>
                   )}
-                </div>
-              ))}
+                  {(data.delayRecords || []).map((item) => (
+                    <tr key={item.taskId} className="border-t border-slate-100 align-top">
+                      <td className="py-2.5 pr-3">
+                        <Link to={`/tasks/${item.taskId}`} className="font-medium text-slate-900 hover:underline">
+                          {item.title}
+                        </Link>
+                      </td>
+                      <td className="py-2.5 pr-3">{item.assignee?.name || '—'}</td>
+                      <td className="py-2.5 pr-3">{statusLabel(item.status)}</td>
+                      <td className="py-2.5 pr-3 whitespace-nowrap text-slate-600">
+                        {formatISTDateTime(item.dueAt)}
+                      </td>
+                      <td className="py-2.5 text-slate-700">
+                        {item.revisedDueReason || '—'}
+                        {item.revisedDueStatus === 'PENDING' && (
+                          <span className="mt-1 block text-xs text-amber-700">Revision pending Admin approval</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
           </article>
+
+          <p className="text-xs text-slate-500">
+            Task-level remarks and full history are on each task’s detail page. Status labels match the workflow:{' '}
+            {displayTaskStatus({ status: 'PENDING' })}, in progress, delayed, awaiting approval, and completed.
+          </p>
         </>
       )}
     </div>

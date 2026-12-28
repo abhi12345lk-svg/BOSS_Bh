@@ -12,7 +12,13 @@ const MobileBottomNav = ({ onOpenMenu }) => {
 
   const isActive = (to) => {
     if (to === '/tasks') return location.pathname.startsWith('/tasks');
-    if (to === '/reports') return location.pathname.startsWith('/reports') || location.pathname.startsWith('/daily-reports');
+    if (to === '/reports') {
+      return (
+        location.pathname.startsWith('/reports') ||
+        location.pathname.startsWith('/daily-reports') ||
+        location.pathname.startsWith('/task-reports')
+      );
+    }
     return location.pathname === to || location.pathname.startsWith(`${to}/`);
   };
 
@@ -31,7 +37,7 @@ const MobileBottomNav = ({ onOpenMenu }) => {
       <button
         type="button"
         className={`ins-bottom-nav-item ${
-          ['/settings', '/reminders', '/task-reports'].some((path) => location.pathname.startsWith(path))
+          ['/settings', '/reminders'].some((path) => location.pathname.startsWith(path))
             ? 'ins-bottom-nav-item-active'
             : ''
         }`}

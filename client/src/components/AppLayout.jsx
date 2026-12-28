@@ -5,7 +5,6 @@ import {
   CalendarDays,
   CheckSquare,
   ClipboardList,
-  BarChart3,
   LayoutDashboard,
   LogOut,
   Menu,
@@ -22,12 +21,12 @@ import { panelLabel, roleLabel, uploadsBaseUrl } from '../utils/taskUi';
 const pageTitles = {
   '/dashboard': 'Dashboard',
   '/tasks': 'Tasks',
-  '/reports': 'Daily Reports',
-  '/daily-reports': 'Daily Reports',
+  '/reports': 'Reports',
+  '/daily-reports': 'Reports',
   '/schedule': 'Schedule',
   '/reminders': 'Reminders',
   '/settings': 'Settings',
-  '/task-reports': 'Task Reports',
+  '/task-reports': 'Reports',
 };
 
 const userInitials = (name, email) => {
@@ -45,8 +44,7 @@ const AppLayout = () => {
     () => [
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard },
       { to: '/tasks', label: isBoss ? 'Tasks & assignments' : 'My tasks', icon: CheckSquare },
-      { to: '/task-reports', label: 'Task reports', icon: BarChart3 },
-      { to: '/reports', label: 'Daily reports', icon: ClipboardList },
+      { to: '/reports', label: 'Reports', icon: ClipboardList },
       { to: '/schedule', label: 'Schedule', icon: CalendarDays },
       { to: '/reminders', label: 'Reminders', icon: Bell },
       { to: '/settings', label: 'Settings', icon: Settings },

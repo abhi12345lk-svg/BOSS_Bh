@@ -13,20 +13,44 @@ const serializeReport = (report) => {
 };
 
 const getSubmissionStatus = async (todayKey) => {
-  const [boss, businessHead] = await Promise.all([
+  const [boss, employees] = await Promise.all([
     User.findOne({ role: 'BOSS', isActive: true }),
-    User.findOne({ role: 'BUSINESS_HEAD', isActive: true }),
+    User.find({ role: 'BUSINESS_HEAD', isActive: true }).select('name email role'),
   ]);
 
-  const [bossReport, bhReport] = await Promise.all([
-    boss ? DailyReport.findOne({ userId: boss._id, reportDate: todayKey }) : null,
-    businessHead ? DailyReport.findOne({ userId: businessHead._id, reportDate: todayKey }) : null,
-  ]);
+  const employeeIds = employees.map((user) => user._id);
+  const employeeReports = employeeIds.length
+    ? await DailyReport.find({ reportDate: todayKey, userId: { $in: employeeIds } })
+    : [];
+
+  const employeeDaily = employees.map((employee) => {
+    const report = employeeReports.find((row) => String(row.userId) === String(employee._id));
+    return {
+      user: {
+        id: employee._id,
+        name: employee.name,
+        email: employee.email,
+        role: employee.role,
+      },
+      submitted: Boolean(report),
+      updatedAt: report?.updatedAt || null,
+    };
+  });
+
+  const bossReport = boss
+    ? await DailyReport.findOne({ userId: boss._id, reportDate: todayKey })
+    : null;
+
+  const submittedCount = employeeDaily.filter((row) => row.submitted).length;
 
   return {
     reportDate: todayKey,
     bossSubmitted: Boolean(bossReport),
-    businessHeadSubmitted: Boolean(bhReport),
+    employeeDaily,
+    employeesTotal: employeeDaily.length,
+    employeesSubmitted: submittedCount,
+    employeesPending: employeeDaily.length - submittedCount,
+    businessHeadSubmitted: submittedCount > 0 && employeeDaily.every((row) => row.submitted),
   };
 };
 
@@ -157,7 +181,7 @@ const addBossComment = async (req, res) => {
     if (businessHead && String(report.userId) === String(businessHead._id)) {
       await createNotification({
         userId: businessHead._id,
-        title: 'Boss commented on your report',
+        title: 'Admin commented on your report',
         message: comment,
         type: 'REPORT_COMMENT',
       });

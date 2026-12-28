@@ -3,7 +3,7 @@ import toast from 'react-hot-toast';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, toISTDateKey } from '../utils/dateUtils';
-import { userIdOf } from '../utils/taskUi';
+import { roleLabel, userIdOf } from '../utils/taskUi';
 
 const emptyForm = {
   completedWork: '',
@@ -13,10 +13,10 @@ const emptyForm = {
   additionalNotes: '',
 };
 
-const DailyReportsPage = () => {
+const DailyReportsPage = ({ embedded = false }) => {
   const { user, isBoss } = useAuth();
   const todayKey = toISTDateKey();
-  const [tab, setTab] = useState('today');
+  const [tab, setTab] = useState(isBoss ? 'monitoring' : 'today');
   const [form, setForm] = useState(emptyForm);
   const [todayReport, setTodayReport] = useState(null);
   const [reports, setReports] = useState([]);
@@ -30,7 +30,7 @@ const DailyReportsPage = () => {
 
   const loadUsers = async () => {
     const { data } = await api.get('/users');
-    setUsers(data.users || []);
+    setUsers((data.users || []).filter((item) => item.role === 'BUSINESS_HEAD'));
   };
 
   const loadToday = async () => {
@@ -63,7 +63,7 @@ const DailyReportsPage = () => {
   useEffect(() => {
     const load = async () => {
       try {
-        await Promise.all([loadUsers(), loadToday(), loadHistory()]);
+        await Promise.all([isBoss ? loadUsers() : Promise.resolve(), loadToday(), loadHistory()]);
       } catch (error) {
         toast.error(error.response?.data?.message || 'Unable to load reports');
       } finally {
@@ -72,14 +72,14 @@ const DailyReportsPage = () => {
     };
 
     load();
-  }, []);
+  }, [isBoss]);
 
   useEffect(() => {
     if (loading) return;
     loadHistory().catch((error) => {
       toast.error(error.response?.data?.message || 'Unable to load report history');
     });
-  }, [historyDate, historyUser]);
+  }, [historyDate, historyUser, loading]);
 
   const updateField = (field) => (event) => {
     setForm((current) => ({ ...current, [field]: event.target.value }));
@@ -91,7 +91,7 @@ const DailyReportsPage = () => {
     try {
       const { data } = await api.post('/reports', { reportDate: todayKey, ...form });
       setTodayReport(data.report);
-      toast.success(todayReport ? 'Today’s report updated' : 'Today’s report submitted');
+      toast.success(todayReport ? 'Today’s summary updated' : 'Today’s summary submitted');
       await Promise.all([loadToday(), loadHistory()]);
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to save report');
@@ -107,112 +107,206 @@ const DailyReportsPage = () => {
     try {
       await api.post(`/reports/${reportId}/comment`, { comment });
       setCommentDrafts((current) => ({ ...current, [reportId]: '' }));
-      toast.success('Comment added');
+      toast.success('Feedback added');
       await loadHistory();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to add comment');
+      toast.error(error.response?.data?.message || 'Unable to add feedback');
     }
   };
 
-  const bhStatusLabel = useMemo(() => {
-    if (!submissionStatus) return 'Unknown';
-    return submissionStatus.businessHeadSubmitted ? 'Submitted' : 'Pending';
-  }, [submissionStatus]);
+  const mySubmittedToday = Boolean(todayReport);
 
-  if (loading) return <p className="text-sm text-slate-500">Loading reports…</p>;
+  const employeeRows = useMemo(
+    () => submissionStatus?.employeeDaily || [],
+    [submissionStatus]
+  );
+
+  if (loading) return <p className="text-sm text-slate-500">Loading daily reports…</p>;
 
   return (
     <div className="space-y-5">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+      {!embedded && (
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Daily Reports</h1>
-          <p className="mt-1 text-sm text-slate-500">Today’s IST date: {todayKey}</p>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Daily work log</h1>
+          <p className="mt-1 text-sm text-slate-500">IST date: {todayKey}</p>
         </div>
+      )}
+
+      {embedded && (
+        <p className="text-sm text-slate-500">
+          End-of-day summary from employees — separate from task status and remarks on assigned work.
+        </p>
+      )}
+
+      {isBoss ? (
+        <section className="grid gap-3 sm:grid-cols-3">
+          <article className="page-card p-4">
+            <p className="text-xs text-slate-500">Employees</p>
+            <p className="mt-2 text-2xl font-semibold">{submissionStatus?.employeesTotal ?? 0}</p>
+          </article>
+          <article className="page-card p-4">
+            <p className="text-xs text-slate-500">Submitted today</p>
+            <p className="mt-2 text-2xl font-semibold text-emerald-700">{submissionStatus?.employeesSubmitted ?? 0}</p>
+          </article>
+          <article className="page-card p-4">
+            <p className="text-xs text-slate-500">Pending today</p>
+            <p className="mt-2 text-2xl font-semibold text-amber-700">{submissionStatus?.employeesPending ?? 0}</p>
+          </article>
+        </section>
+      ) : (
         <span
-          className={`border px-2.5 py-1 text-xs ${
-            submissionStatus?.businessHeadSubmitted
+          className={`inline-flex border px-2.5 py-1 text-xs ${
+            mySubmittedToday
               ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
               : 'border-amber-200 bg-amber-50 text-amber-700'
           }`}
         >
-          Business Head: {bhStatusLabel}
+          Your daily summary: {mySubmittedToday ? 'Submitted' : 'Pending'}
         </span>
+      )}
+
+      <div className="ins-tab-wrap">
+        {isBoss ? (
+          <>
+            <button
+              type="button"
+              onClick={() => setTab('monitoring')}
+              className={`border px-3 py-1.5 text-sm ${
+                tab === 'monitoring' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              Today’s employee status
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`border px-3 py-1.5 text-sm ${
+                tab === 'history' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              Report history
+            </button>
+          </>
+        ) : (
+          <>
+            <button
+              type="button"
+              onClick={() => setTab('today')}
+              className={`border px-3 py-1.5 text-sm ${
+                tab === 'today' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              Submit today
+            </button>
+            <button
+              type="button"
+              onClick={() => setTab('history')}
+              className={`border px-3 py-1.5 text-sm ${
+                tab === 'history' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
+              }`}
+            >
+              My history
+            </button>
+          </>
+        )}
       </div>
 
-      <div className="flex gap-2">
-        <button
-          type="button"
-          onClick={() => setTab('today')}
-          className={`border px-3 py-1.5 text-sm ${
-            tab === 'today' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
-          }`}
-        >
-          Today’s Report Form
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab('history')}
-          className={`border px-3 py-1.5 text-sm ${
-            tab === 'history' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
-          }`}
-        >
-          Report History
-        </button>
-      </div>
+      {isBoss && tab === 'monitoring' && (
+        <article className="page-card p-5">
+          <h2 className="text-sm font-semibold text-slate-900">Employee daily submission — {todayKey}</h2>
+          <div className="ins-table-scroll mt-4">
+            <table className="min-w-[32rem] w-full text-left text-sm">
+              <thead className="text-xs uppercase tracking-wide text-slate-500">
+                <tr>
+                  <th className="pb-2 pr-4 font-medium">Employee</th>
+                  <th className="pb-2 pr-4 font-medium">Role</th>
+                  <th className="pb-2 pr-4 font-medium">Status</th>
+                  <th className="pb-2 font-medium">Last updated</th>
+                </tr>
+              </thead>
+              <tbody>
+                {employeeRows.length === 0 && (
+                  <tr>
+                    <td colSpan={4} className="py-4 text-slate-500">
+                      No employee accounts found.
+                    </td>
+                  </tr>
+                )}
+                {employeeRows.map((row) => (
+                  <tr key={row.user?.id} className="border-t border-slate-100">
+                    <td className="py-2.5 pr-4 font-medium text-slate-900">{row.user?.name || '—'}</td>
+                    <td className="py-2.5 pr-4 text-slate-600">{roleLabel(row.user?.role)}</td>
+                    <td className="py-2.5 pr-4">
+                      <span
+                        className={`border px-2 py-0.5 text-xs ${
+                          row.submitted
+                            ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                            : 'border-amber-200 bg-amber-50 text-amber-700'
+                        }`}
+                      >
+                        {row.submitted ? 'Submitted' : 'Pending'}
+                      </span>
+                    </td>
+                    <td className="py-2.5 text-slate-600">
+                      {row.updatedAt ? formatISTDateTime(row.updatedAt) : '—'}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </article>
+      )}
 
-      {tab === 'today' && (
-        <form className="space-y-4 border border-slate-200 bg-white p-6" onSubmit={handleSubmit}>
-          <p className="text-sm text-slate-500">
-            {todayReport ? 'You already submitted today. You can edit this report.' : 'Submit today’s report.'}
+      {!isBoss && tab === 'today' && (
+        <form className="page-card space-y-4 p-5 sm:p-6" onSubmit={handleSubmit}>
+          <p className="text-sm text-slate-600">
+            Summarize what you completed, what is pending, and any blockers. This is for the Admin’s daily oversight.
           </p>
           {[
             ['completedWork', 'Completed work'],
             ['pendingWork', 'Pending work'],
-            ['blockers', 'Blockers'],
-            ['tomorrowPlan', 'Tomorrow plan'],
+            ['blockers', 'Blockers / reasons for delay'],
+            ['tomorrowPlan', 'Plan for next working day'],
             ['additionalNotes', 'Additional notes'],
           ].map(([field, label]) => (
             <label key={field} className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">{label}</span>
+              <span className="mb-1.5 block text-sm font-medium text-slate-700">{label}</span>
               <textarea
                 value={form[field]}
                 onChange={updateField(field)}
                 rows={3}
-                className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field min-h-[5rem] resize-y"
               />
             </label>
           ))}
-          <button
-            type="submit"
-            disabled={saving}
-            className="bg-slate-900 px-4 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
-          >
-            {saving ? 'Saving…' : todayReport ? 'Update report' : 'Submit report'}
+          <button type="submit" disabled={saving} className="ins-btn-primary ins-touch-btn max-w-sm disabled:opacity-60">
+            {saving ? 'Saving…' : todayReport ? 'Update summary' : 'Submit summary'}
           </button>
         </form>
       )}
 
       {tab === 'history' && (
         <div className="space-y-4">
-          <div className={`grid gap-3 border border-slate-200 bg-white p-4 ${isBoss ? 'sm:grid-cols-2' : ''}`}>
+          <div className={`page-card grid gap-3 p-4 ${isBoss ? 'sm:grid-cols-2' : ''}`}>
             <label className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">Date</span>
+              <span className="mb-1.5 block text-sm text-slate-700">Filter by date</span>
               <input
                 type="date"
                 value={historyDate}
                 onChange={(event) => setHistoryDate(event.target.value)}
-                className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field"
               />
             </label>
             {isBoss ? (
               <label className="block">
-                <span className="mb-1.5 block text-sm text-slate-700">User</span>
+                <span className="mb-1.5 block text-sm text-slate-700">Employee</span>
                 <select
                   value={historyUser}
                   onChange={(event) => setHistoryUser(event.target.value)}
-                  className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  className="ins-field"
                 >
-                  <option value="">All users</option>
+                  <option value="">All employees</option>
                   {users.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
@@ -223,12 +317,39 @@ const DailyReportsPage = () => {
             ) : null}
           </div>
 
+          {isBoss && reports.length > 0 && (
+            <div className="ins-table-scroll page-card p-4">
+              <table className="min-w-[48rem] w-full text-left text-sm">
+                <thead className="text-xs text-slate-500">
+                  <tr>
+                    <th className="pb-2 pr-3 font-medium">Date</th>
+                    <th className="pb-2 pr-3 font-medium">Employee</th>
+                    <th className="pb-2 pr-3 font-medium">Completed</th>
+                    <th className="pb-2 pr-3 font-medium">Pending</th>
+                    <th className="pb-2 font-medium">Blockers</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {reports.map((report) => (
+                    <tr key={report._id} className="border-t border-slate-100 align-top">
+                      <td className="py-2 pr-3 whitespace-nowrap">{report.reportDate}</td>
+                      <td className="py-2 pr-3">{report.userId?.name || '—'}</td>
+                      <td className="py-2 pr-3 max-w-[12rem] text-slate-700">{report.completedWork || '—'}</td>
+                      <td className="py-2 pr-3 max-w-[12rem] text-slate-700">{report.pendingWork || '—'}</td>
+                      <td className="py-2 text-slate-700">{report.blockers || '—'}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {reports.length === 0 && (
-            <div className="border border-slate-200 bg-white p-6 text-sm text-slate-500">No reports found.</div>
+            <div className="page-card p-6 text-sm text-slate-500">No daily summaries found.</div>
           )}
 
           {reports.map((report) => (
-            <article key={report._id} className="border border-slate-200 bg-white p-5">
+            <article key={`detail-${report._id}`} className="page-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="text-sm font-semibold text-slate-900">{report.userId?.name || 'User'}</p>
@@ -252,7 +373,7 @@ const DailyReportsPage = () => {
                   <dd className="mt-1 text-sm text-slate-700">{report.blockers || '—'}</dd>
                 </div>
                 <div>
-                  <dt className="text-xs text-slate-500">Tomorrow plan</dt>
+                  <dt className="text-xs text-slate-500">Next day plan</dt>
                   <dd className="mt-1 text-sm text-slate-700">{report.tomorrowPlan || '—'}</dd>
                 </div>
               </dl>
@@ -261,15 +382,15 @@ const DailyReportsPage = () => {
               )}
 
               <div className="mt-4 space-y-2">
-                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Boss comments</p>
+                <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Admin feedback</p>
                 {(report.bossComments || []).length === 0 && (
-                  <p className="text-sm text-slate-500">No comments yet.</p>
+                  <p className="text-sm text-slate-500">No feedback yet.</p>
                 )}
                 {(report.bossComments || []).map((item) => (
                   <div key={item._id} className="border border-slate-100 p-3">
                     <p className="text-sm text-slate-700">{item.comment}</p>
                     <p className="mt-1 text-xs text-slate-500">
-                      {item.userId?.name || 'Boss'} · {formatISTDateTime(item.createdAt)}
+                      {item.userId?.name || 'Admin'} · {formatISTDateTime(item.createdAt)}
                     </p>
                   </div>
                 ))}
@@ -283,15 +404,15 @@ const DailyReportsPage = () => {
                       setCommentDrafts((current) => ({ ...current, [report._id]: event.target.value }))
                     }
                     rows={2}
-                    placeholder="Add a Boss comment"
-                    className="w-full border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    placeholder="Add feedback or instructions for the employee"
+                    className="ins-field min-h-[4rem] resize-y"
                   />
                   <button
                     type="button"
                     onClick={() => handleComment(report._id)}
-                    className="border border-slate-200 px-3 py-1.5 text-sm hover:bg-slate-50"
+                    className="ins-touch-btn border border-slate-200 px-3 py-2 text-sm hover:bg-slate-50"
                   >
-                    Add comment
+                    Send feedback
                   </button>
                 </div>
               )}
