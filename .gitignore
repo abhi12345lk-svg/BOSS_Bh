@@ -16,6 +16,7 @@ server/.env
 # Logs and caches
 *.log
 coverage/
+.vercel/
 .DS_Store
 Thumbs.db
 

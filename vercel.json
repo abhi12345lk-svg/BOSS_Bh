@@ -3,6 +3,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "client/dist",
   "rewrites": [
+    { "source": "/api/(.*)", "destination": "/api" },
     { "source": "/uploads/:filename", "destination": "/api/uploads?filename=:filename" },
     { "source": "/((?!api/).*)", "destination": "/index.html" }
   ],
