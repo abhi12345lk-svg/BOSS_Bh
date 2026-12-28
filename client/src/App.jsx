@@ -1,6 +1,7 @@
 import { Navigate, Route, Routes } from 'react-router-dom';
 import AppLayout from './components/AppLayout';
 import ProtectedRoute from './components/ProtectedRoute';
+import BusinessHeadsPage from './pages/BusinessHeadsPage';
 import DashboardPage from './pages/DashboardPage';
 import LoginPage from './pages/LoginPage';
 import RemindersPage from './pages/RemindersPage';
@@ -18,6 +19,7 @@ const App = () => (
         <Route path="/tasks/:id" element={<TaskDetailPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/reminders" element={<RemindersPage />} />
+        <Route path="/business-heads" element={<BusinessHeadsPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
     </Route>

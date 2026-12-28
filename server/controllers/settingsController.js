@@ -1,5 +1,9 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
+const Task = require('../models/Task');
+const DailyReport = require('../models/DailyReport');
+const { getIstDateKey } = require('../utils/dateRange');
+const { ACTIVE_STATUSES, COMPLETED_STATUSES } = require('../utils/taskHelpers');
 const { logActivity } = require('../utils/activityLogger');
 
 const getSettings = async (req, res) => {
@@ -122,15 +126,72 @@ const listManagedUsers = async (req, res) => {
     const users = await User.find({ role: 'BUSINESS_HEAD' })
       .select('name email role isActive createdAt')
       .sort({ isActive: -1, createdAt: 1 });
+
+    const userIds = users.map((user) => user._id);
+    const todayKey = getIstDateKey();
+    const now = new Date();
+
+    const [taskStats, todayReports] = userIds.length
+      ? await Promise.all([
+          Task.aggregate([
+            {
+              $match: {
+                assignedTo: { $in: userIds },
+                isArchived: { $ne: true },
+                $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+              },
+            },
+            {
+              $group: {
+                _id: '$assignedTo',
+                activeTasks: {
+                  $sum: { $cond: [{ $in: ['$status', ACTIVE_STATUSES] }, 1, 0] },
+                },
+                awaitingApprovalTasks: {
+                  $sum: { $cond: [{ $eq: ['$status', 'COMPLETED'] }, 1, 0] },
+                },
+                overdueTasks: {
+                  $sum: {
+                    $cond: [
+                      {
+                        $and: [
+                          { $lt: ['$dueAt', now] },
+                          { $ne: ['$dueAt', null] },
+                          { $not: [{ $in: ['$status', COMPLETED_STATUSES] }] },
+                        ],
+                      },
+                      1,
+                      0,
+                    ],
+                  },
+                },
+              },
+            },
+          ]),
+          DailyReport.find({ userId: { $in: userIds }, reportDate: todayKey }).select('userId'),
+        ])
+      : [[], []];
+
+    const statsMap = new Map(taskStats.map((row) => [String(row._id), row]));
+    const submittedSet = new Set(todayReports.map((row) => String(row.userId)));
+
     return res.json({
-      users: users.map((user) => ({
-        id: user._id,
-        name: user.name,
-        email: user.email,
-        role: user.role,
-        isActive: user.isActive,
-        createdAt: user.createdAt,
-      })),
+      todayKey,
+      users: users.map((user) => {
+        const stats = statsMap.get(String(user._id)) || {};
+        return {
+          id: user._id,
+          name: user.name,
+          email: user.email,
+          role: user.role,
+          isActive: user.isActive,
+          createdAt: user.createdAt,
+          activeTasks: stats.activeTasks || 0,
+          overdueTasks: stats.overdueTasks || 0,
+          awaitingApprovalTasks: stats.awaitingApprovalTasks || 0,
+          todaySummarySubmitted: submittedSet.has(String(user._id)),
+        };
+      }),
     });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to load users' });

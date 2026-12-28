@@ -8,6 +8,7 @@ import {
   LogOut,
   Menu,
   Settings,
+  Users,
   X,
 } from 'lucide-react';
 import api from '../api/axios';
@@ -22,6 +23,7 @@ const pageTitles = {
   '/tasks': 'Tasks',
   '/schedule': 'Schedule',
   '/reminders': 'Reminders',
+  '/business-heads': 'Business Heads',
   '/settings': 'Settings',
 };
 
@@ -42,6 +44,7 @@ const AppLayout = () => {
       { to: '/tasks', label: isBoss ? 'Tasks & assignments' : 'My tasks', icon: CheckSquare },
       { to: '/schedule', label: 'Schedule', icon: CalendarDays },
       { to: '/reminders', label: 'Reminders', icon: Bell },
+      ...(isBoss ? [{ to: '/business-heads', label: 'Business Heads', icon: Users }] : []),
       { to: '/settings', label: 'Settings', icon: Settings },
     ],
     [isBoss]

@@ -220,8 +220,14 @@ const getDashboard = async (req, res) => {
 
       const employeeDaily = employees.map((employee) => {
         const report = dailyReportsToday.find((row) => String(row.userId) === String(employee._id));
+        const bhTasks = employeePendingTasks.filter(
+          (task) => String(task.assignedTo?._id || task.assignedTo) === String(employee._id)
+        );
+        const overdueTasks = bhTasks.filter((task) => isOverdueTask(task, now)).length;
         return {
           user: { id: employee._id, name: employee.name, email: employee.email, role: employee.role },
+          activeTasks: bhTasks.length,
+          overdueTasks,
           submitted: Boolean(report),
           report: report
             ? {

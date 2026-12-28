@@ -30,7 +30,7 @@ const MobileBottomNav = ({ onOpenMenu }) => {
       <button
         type="button"
         className={`ins-bottom-nav-item ${
-          location.pathname.startsWith('/settings')
+          location.pathname.startsWith('/settings') || location.pathname.startsWith('/business-heads')
             ? 'ins-bottom-nav-item-active'
             : ''
         }`}

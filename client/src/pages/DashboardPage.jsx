@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { X } from 'lucide-react';
+import { UserPlus, X } from 'lucide-react';
 import api from '../api/axios';
 import DashboardDailySummary from '../components/DashboardDailySummary';
 import { useAuth } from '../context/AuthContext';
@@ -100,8 +100,8 @@ const DashboardPage = () => {
   const todaySchedule = data.todaySchedule || [];
   const nextEvent = data.nextScheduledEvent;
   const upcomingReminders = data.upcomingReminders || [];
-  const employeeDaily = data.bossOverview?.employeeDaily || [];
-  const submittedDailyCount = employeeDaily.filter((row) => row.submitted).length;
+  const bhRows = data.bossOverview?.employeeDaily || [];
+  const submittedDailyCount = bhRows.filter((row) => row.submitted).length;
   const pendingReviews = data.bossOverview?.pendingReviews || [];
   const pendingRevisions = data.bossOverview?.pendingRevisions || [];
   const pendingTaskRequests = data.bossOverview?.pendingTaskRequests || [];
@@ -114,7 +114,7 @@ const DashboardPage = () => {
           <p className="text-sm text-slate-500">Welcome back,</p>
           <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{user?.name}</p>
           <p className="mt-1.5 text-sm text-slate-500">
-            {isBoss ? 'Admin overview for today (IST).' : 'Your assigned work and daily schedule (IST).'}
+            {isBoss ? 'Admin overview across all workspace modules (IST).' : 'Your assigned work and daily schedule (IST).'}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -124,6 +124,15 @@ const DashboardPage = () => {
           >
             {isBoss ? 'Tasks & assignments' : 'My tasks'}
           </Link>
+          {isBoss ? (
+            <Link
+              to="/business-heads?add=1"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
+            >
+              <UserPlus size={15} />
+              Add BH
+            </Link>
+          ) : null}
           <Link
             to={`/schedule?date=${todayKey}`}
             className="rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
@@ -204,7 +213,10 @@ const DashboardPage = () => {
         <article className="page-card p-5">
           <div className="flex items-start justify-between gap-2">
             <p className="text-xs font-medium uppercase tracking-wide text-slate-500">Next on schedule</p>
-            <Link to={`/schedule?date=${nextEvent ? toISTDateKey(nextEvent.startAt) : todayKey}`} className="text-xs font-medium text-slate-700 underline">
+            <Link
+              to={`/schedule?date=${nextEvent ? toISTDateKey(nextEvent.startAt) : todayKey}`}
+              className="text-xs font-medium text-slate-700 underline"
+            >
               Calendar
             </Link>
           </div>
@@ -249,20 +261,10 @@ const DashboardPage = () => {
             <p className="text-xs text-slate-500">BH overdue</p>
             <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
           </Link>
-          <a href="#daily-submissions" className="page-card p-4 transition hover:border-slate-300">
-            <p className="text-xs text-slate-500">BH daily summary</p>
-            <p
-              className={`mt-2 text-2xl font-semibold ${
-                submittedDailyCount > 0 ? 'text-emerald-700' : 'text-amber-700'
-              }`}
-            >
-              {employeeDaily.length === 1
-                ? submittedDailyCount === 1
-                  ? 'Submitted'
-                  : 'Pending'
-                : `${submittedDailyCount}/${employeeDaily.length}`}
-            </p>
-          </a>
+          <Link to="/business-heads" className="page-card p-4 transition hover:border-slate-300">
+            <p className="text-xs text-slate-500">Active Business Heads</p>
+            <p className="mt-2 text-2xl font-semibold text-slate-900">{bhRows.length}</p>
+          </Link>
         </section>
       ) : (
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
@@ -289,71 +291,16 @@ const DashboardPage = () => {
         </section>
       )}
 
-      <section className="grid gap-4 lg:grid-cols-2">
-        <article className="page-card p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">Today’s schedule</h2>
-            <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-700 underline">
-              Open calendar
-            </Link>
-          </div>
-          <div className="mt-4 space-y-2.5">
-            {todaySchedule.length === 0 && <EmptyState text="No events scheduled today." />}
-            {todaySchedule.map((event) => (
-              <Link
-                key={event._id}
-                to={`/schedule?date=${todayKey}`}
-                className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <p className="text-sm font-medium text-slate-900">{event.title}</p>
-                  <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600">
-                    {eventTypeLabel(event.eventType)}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs text-slate-500">
-                  {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
-                  {event.location ? ` · ${event.location}` : ''}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </article>
-
-        <article className="page-card p-5">
-          <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold text-slate-900">Upcoming reminders</h2>
-            <Link to="/reminders?tab=reminders" className="text-xs font-medium text-slate-700 underline">
-              Manage reminders
-            </Link>
-          </div>
-          <div className="mt-4 space-y-2.5">
-            {upcomingReminders.length === 0 && <EmptyState text="No upcoming reminders." />}
-            {upcomingReminders.map((reminder) => (
-              <Link
-                key={reminder._id}
-                to="/reminders?tab=reminders"
-                className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
-              >
-                <p className="text-sm font-medium text-slate-900">{reminder.title}</p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {formatISTDateTime(reminder.remindAt)}
-                  {reminder.taskId?.title ? ` · Task: ${reminder.taskId.title}` : ''}
-                  {reminder.eventId?.title ? ` · Event: ${reminder.eventId.title}` : ''}
-                </p>
-              </Link>
-            ))}
-          </div>
-        </article>
-      </section>
-
       {isBoss && data.bossOverview && (
         <section className="space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="text-lg font-semibold text-slate-900">Workspace oversight</h2>
-            <span className="text-xs text-slate-500">
-              {allTasksSummary.total ?? 0} active &amp; finished tasks
-            </span>
+            <div>
+              <h2 className="text-base font-semibold text-slate-900">Tasks &amp; assignments module</h2>
+              <p className="text-xs text-slate-500">{allTasksSummary.total ?? 0} total tasks tracked</p>
+            </div>
+            <Link to="/tasks" className="text-xs font-medium text-slate-700 underline">
+              Open Tasks &amp; assignments
+            </Link>
           </div>
 
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
@@ -401,155 +348,258 @@ const DashboardPage = () => {
               </div>
             </article>
 
-            <article id="daily-submissions" className="page-card p-5">
-              <h3 className="text-sm font-semibold text-slate-900">Business Head daily summary (today)</h3>
-              <div className="ins-table-scroll mt-4">
-                <table className="min-w-[20rem] w-full text-left text-sm">
-                  <thead className="text-xs text-slate-500">
-                    <tr>
-                      <th className="pb-2 pr-3 font-medium">Business Head</th>
-                      <th className="pb-2 pr-3 font-medium">Status</th>
-                      <th className="pb-2 text-right font-medium">Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {employeeDaily.length === 0 && (
-                      <tr>
-                        <td colSpan={3} className="py-3 text-sm text-slate-500">
-                          No active Business Head account.
-                        </td>
-                      </tr>
-                    )}
-                    {employeeDaily.map((row) => (
-                      <tr key={row.user?.id} className="border-t border-slate-100">
-                        <td className="py-2.5 pr-3">
-                          <p className="font-medium text-slate-900">{row.user?.name || '—'}</p>
-                          <p className="text-xs text-slate-500">{row.user?.email}</p>
-                        </td>
-                        <td className="py-2.5 pr-3">
-                          <span
-                            className={`rounded border px-2 py-0.5 text-xs ${
-                              row.submitted
-                                ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-                                : 'border-amber-200 bg-amber-50 text-amber-700'
-                            }`}
-                          >
-                            {row.submitted ? 'Submitted' : 'Pending'}
-                          </span>
-                        </td>
-                        <td className="py-2.5 text-right">
-                          {row.submitted ? (
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setFeedbackDraft('');
-                                setSelectedReportRow(row);
-                              }}
-                              className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                            >
-                              View summary
-                            </button>
-                          ) : (
-                            <span className="text-xs text-slate-400">Not submitted</span>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </article>
-          </div>
-
-          <div className="grid gap-4 lg:grid-cols-3">
-            <article className="page-card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">Awaiting approval</h3>
-                <Link to="/tasks?view=awaiting_approval" className="text-xs font-medium text-slate-700 underline">
-                  View all
-                </Link>
-              </div>
-              <div className="mt-4 space-y-2.5">
-                {pendingReviews.length === 0 && <EmptyState text="No tasks waiting for approval." />}
-                {pendingReviews.slice(0, 5).map((task) => (
-                  <Link
-                    key={task._id}
-                    to={`/tasks/${task._id}`}
-                    className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
-                  >
-                    <p className="text-sm font-medium text-slate-900">{task.title}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
-                    </p>
+            <div className="space-y-4">
+              <article className="page-card p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">Awaiting approval</h3>
+                  <Link to="/tasks?view=awaiting_approval" className="text-xs font-medium text-slate-700 underline">
+                    View all
                   </Link>
-                ))}
-              </div>
-            </article>
-
-            <article className="page-card p-5">
-              <h3 className="text-sm font-semibold text-slate-900">Revised deadlines</h3>
-              <div className="mt-4 space-y-2.5">
-                {pendingRevisions.length === 0 && <EmptyState text="No revised deadlines pending." />}
-                {pendingRevisions.slice(0, 5).map((task) => (
-                  <Link
-                    key={task._id}
-                    to={`/tasks/${task._id}`}
-                    className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
-                  >
-                    <p className="text-sm font-medium text-slate-900">{task.title}</p>
-                    <p className="mt-1 text-xs text-slate-500">
-                      {task.assignedTo?.name} · proposed {formatISTDateTime(task.revisedDueAt)}
-                    </p>
-                    {task.revisedDueReason ? (
-                      <p className="mt-1 line-clamp-2 text-xs text-slate-600">{task.revisedDueReason}</p>
-                    ) : null}
-                  </Link>
-                ))}
-              </div>
-            </article>
-
-            <article className="page-card p-5">
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-sm font-semibold text-slate-900">Pending task requests</h3>
-                <Link to="/tasks?view=requests" className="text-xs font-medium text-slate-700 underline">
-                  View all
-                </Link>
-              </div>
-              <div className="mt-4 space-y-2.5">
-                {pendingTaskRequests.length === 0 && <EmptyState text="No pending task requests." />}
-                {pendingTaskRequests.map((task) => (
-                  <div key={task._id} className="space-y-2.5 rounded-lg border border-slate-100 p-3">
-                    <div>
-                      <Link to={`/tasks/${task._id}`} className="text-sm font-medium text-slate-900 hover:underline">
-                        {task.title}
-                      </Link>
+                </div>
+                <div className="mt-3 space-y-2">
+                  {pendingReviews.length === 0 && <EmptyState text="No tasks waiting for approval." />}
+                  {pendingReviews.slice(0, 4).map((task) => (
+                    <Link
+                      key={task._id}
+                      to={`/tasks/${task._id}`}
+                      className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
+                    >
+                      <p className="text-sm font-medium text-slate-900">{task.title}</p>
                       <p className="mt-1 text-xs text-slate-500">
-                        From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
+                        {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
                       </p>
+                    </Link>
+                  ))}
+                </div>
+              </article>
+
+              <article className="page-card p-5">
+                <h3 className="text-sm font-semibold text-slate-900">Revised deadlines</h3>
+                <div className="mt-3 space-y-2">
+                  {pendingRevisions.length === 0 && <EmptyState text="No revised deadlines pending." />}
+                  {pendingRevisions.slice(0, 4).map((task) => (
+                    <Link
+                      key={task._id}
+                      to={`/tasks/${task._id}`}
+                      className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
+                    >
+                      <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                      <p className="mt-1 text-xs text-slate-500">
+                        {task.assignedTo?.name} · proposed {formatISTDateTime(task.revisedDueAt)}
+                      </p>
+                      {task.revisedDueReason ? (
+                        <p className="mt-1 line-clamp-2 text-xs text-slate-600">{task.revisedDueReason}</p>
+                      ) : null}
+                    </Link>
+                  ))}
+                </div>
+              </article>
+
+              <article className="page-card p-5">
+                <div className="flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">Pending task requests</h3>
+                  <Link to="/tasks?view=requests" className="text-xs font-medium text-slate-700 underline">
+                    View all
+                  </Link>
+                </div>
+                <div className="mt-3 space-y-2.5">
+                  {pendingTaskRequests.length === 0 && <EmptyState text="No pending task requests." />}
+                  {pendingTaskRequests.map((task) => (
+                    <div key={task._id} className="space-y-2 rounded-lg border border-slate-100 p-3">
+                      <div>
+                        <Link to={`/tasks/${task._id}`} className="text-sm font-medium text-slate-900 hover:underline">
+                          {task.title}
+                        </Link>
+                        <p className="mt-1 text-xs text-slate-500">
+                          From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
+                        </p>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          type="button"
+                          className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                          onClick={() => handleRequestAction(task._id, 'ACCEPT')}
+                        >
+                          Accept
+                        </button>
+                        <button
+                          type="button"
+                          className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          onClick={() => handleRequestAction(task._id, 'REJECT')}
+                        >
+                          Reject
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex gap-2">
-                      <button
-                        type="button"
-                        className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
-                        onClick={() => handleRequestAction(task._id, 'ACCEPT')}
-                      >
-                        Accept
-                      </button>
-                      <button
-                        type="button"
-                        className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                        onClick={() => handleRequestAction(task._id, 'REJECT')}
-                      >
-                        Reject
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </article>
+                  ))}
+                </div>
+              </article>
+            </div>
           </div>
+
+          <article id="daily-submissions" className="page-card p-5">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+              <div>
+                <h2 className="text-base font-semibold text-slate-900">Business Heads &amp; daily summary</h2>
+                <p className="mt-0.5 text-xs text-slate-500">
+                  {bhRows.length === 1
+                    ? `Today’s summary: ${submittedDailyCount === 1 ? 'Submitted' : 'Pending'}`
+                    : `${submittedDailyCount}/${bhRows.length} submitted today`}
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <Link
+                  to="/business-heads?add=1"
+                  className="inline-flex items-center gap-1.5 rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800"
+                >
+                  <UserPlus size={13} />
+                  Add Business Head
+                </Link>
+                <Link
+                  to="/business-heads"
+                  className="rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                >
+                  Manage all
+                </Link>
+              </div>
+            </div>
+
+            <div className="ins-table-scroll mt-4">
+              <table className="min-w-[40rem] w-full text-left text-sm">
+                <thead className="text-xs text-slate-500">
+                  <tr>
+                    <th className="pb-2 pr-3 font-medium">Business Head</th>
+                    <th className="pb-2 pr-3 font-medium">Active tasks</th>
+                    <th className="pb-2 pr-3 font-medium">Overdue</th>
+                    <th className="pb-2 pr-3 font-medium">Today’s summary</th>
+                    <th className="pb-2 text-right font-medium">Action</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {bhRows.length === 0 && (
+                    <tr>
+                      <td colSpan={5} className="py-3 text-sm text-slate-500">
+                        No active Business Head account.
+                      </td>
+                    </tr>
+                  )}
+                  {bhRows.map((row) => (
+                    <tr key={row.user?.id} className="border-t border-slate-100">
+                      <td className="py-2.5 pr-3">
+                        <p className="font-medium text-slate-900">{row.user?.name || '—'}</p>
+                        <p className="text-xs text-slate-500">{row.user?.email}</p>
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <Link
+                          to={`/tasks?view=assigned&assignedTo=${row.user?.id}`}
+                          className="font-medium text-slate-900 underline"
+                        >
+                          {row.activeTasks ?? 0}
+                        </Link>
+                      </td>
+                      <td
+                        className={`py-2.5 pr-3 font-medium ${
+                          row.overdueTasks > 0 ? 'text-red-700' : 'text-slate-600'
+                        }`}
+                      >
+                        {row.overdueTasks ?? 0}
+                      </td>
+                      <td className="py-2.5 pr-3">
+                        <span
+                          className={`rounded border px-2 py-0.5 text-xs ${
+                            row.submitted
+                              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                              : 'border-amber-200 bg-amber-50 text-amber-700'
+                          }`}
+                        >
+                          {row.submitted ? 'Submitted' : 'Pending'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 text-right">
+                        {row.submitted ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setFeedbackDraft('');
+                              setSelectedReportRow(row);
+                            }}
+                            className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          >
+                            View summary
+                          </button>
+                        ) : (
+                          <span className="text-xs text-slate-400">Not submitted</span>
+                        )}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </article>
         </section>
       )}
+
+      <section className="space-y-3">
+        <h2 className="text-base font-semibold text-slate-900">Schedule &amp; Reminders module</h2>
+        <div className="grid gap-4 lg:grid-cols-2">
+          <article className="page-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Today’s schedule</h3>
+              <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-700 underline">
+                Open calendar
+              </Link>
+            </div>
+            <div className="mt-4 space-y-2.5">
+              {todaySchedule.length === 0 && <EmptyState text="No events scheduled today." />}
+              {todaySchedule.map((event) => (
+                <Link
+                  key={event._id}
+                  to={`/schedule?date=${todayKey}`}
+                  className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-900">{event.title}</p>
+                    <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600">
+                      {eventTypeLabel(event.eventType)}
+                    </span>
+                  </div>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
+                    {event.location ? ` · ${event.location}` : ''}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </article>
+
+          <article className="page-card p-5">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold text-slate-900">Upcoming reminders</h3>
+              <Link to="/reminders?tab=reminders" className="text-xs font-medium text-slate-700 underline">
+                Manage reminders
+              </Link>
+            </div>
+            <div className="mt-4 space-y-2.5">
+              {upcomingReminders.length === 0 && <EmptyState text="No upcoming reminders." />}
+              {upcomingReminders.map((reminder) => (
+                <Link
+                  key={reminder._id}
+                  to="/reminders?tab=reminders"
+                  className="block rounded-lg border border-slate-100 p-3 transition hover:bg-slate-50"
+                >
+                  <p className="text-sm font-medium text-slate-900">{reminder.title}</p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {formatISTDateTime(reminder.remindAt)}
+                    {reminder.taskId?.title ? ` · Task: ${reminder.taskId.title}` : ''}
+                    {reminder.eventId?.title ? ` · Event: ${reminder.eventId.title}` : ''}
+                  </p>
+                </Link>
+              ))}
+            </div>
+          </article>
+        </div>
+      </section>
 
       {!isBoss && <DashboardDailySummary onSaved={loadDashboard} />}
 
