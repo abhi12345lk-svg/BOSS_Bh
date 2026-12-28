@@ -1,0 +1,104 @@
+require('dotenv').config();
+
+const express = require('express');
+const cors = require('cors');
+const authRoutes = require('./routes/authRoutes');
+const dashboardRoutes = require('./routes/dashboardRoutes');
+const taskRoutes = require('./routes/taskRoutes');
+const userRoutes = require('./routes/userRoutes');
+const reportRoutes = require('./routes/reportRoutes');
+const scheduleRoutes = require('./routes/scheduleRoutes');
+const reminderRoutes = require('./routes/reminderRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
+const settingsRoutes = require('./routes/settingsRoutes');
+const { serveUploadedFile } = require('./utils/fileStore');
+const { runReminderJobs } = require('./jobs/reminderCron');
+
+require('./models/User');
+require('./models/Task');
+require('./models/DailyReport');
+require('./models/ScheduleEvent');
+require('./models/Reminder');
+require('./models/TaskComment');
+require('./models/Notification');
+require('./models/ActivityLog');
+
+const app = express();
+
+const allowedOrigins = (process.env.CLIENT_URL || 'http://localhost:5173')
+  .split(',')
+  .map((value) => value.trim())
+  .filter(Boolean);
+
+app.use(
+  cors({
+    origin: (origin, callback) => {
+      if (!origin) {
+        callback(null, true);
+        return;
+      }
+
+      if (
+        allowedOrigins.includes(origin) ||
+        origin.endsWith('.vercel.app') ||
+        /^http:\/\/localhost:\d+$/.test(origin)
+      ) {
+        callback(null, true);
+        return;
+      }
+
+      callback(null, false);
+    },
+    credentials: true,
+  })
+);
+app.use(express.json());
+app.use(express.urlencoded({ extended: true }));
+
+let lastReminderRun = 0;
+app.use((req, res, next) => {
+  if (Date.now() - lastReminderRun > 60 * 1000) {
+    lastReminderRun = Date.now();
+    runReminderJobs().catch((error) => {
+      console.error('Reminder job failed:', error.message);
+    });
+  }
+  next();
+});
+
+app.get('/uploads/:filename', serveUploadedFile);
+
+app.get('/api/health', (req, res) => {
+  res.json({ status: 'ok', service: 'WorkDesk API' });
+});
+
+app.get('/api/internal/reminders', async (req, res) => {
+  const secret = process.env.CRON_SECRET;
+  if (secret && req.headers.authorization !== `Bearer ${secret}`) {
+    return res.status(401).json({ message: 'Unauthorized' });
+  }
+
+  await runReminderJobs();
+  return res.json({ ok: true });
+});
+
+app.use('/api/auth', authRoutes);
+app.use('/api/dashboard', dashboardRoutes);
+app.use('/api/tasks', taskRoutes);
+app.use('/api/users', userRoutes);
+app.use('/api/reports', reportRoutes);
+app.use('/api/schedule', scheduleRoutes);
+app.use('/api/reminders', reminderRoutes);
+app.use('/api/notifications', notificationRoutes);
+app.use('/api/settings', settingsRoutes);
+
+app.use((req, res) => {
+  res.status(404).json({ message: 'Route not found' });
+});
+
+app.use((err, req, res, next) => {
+  console.error(err);
+  res.status(err.status || 500).json({ message: err.message || 'Server error' });
+});
+
+module.exports = app;

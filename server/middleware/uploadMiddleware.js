@@ -1,12 +1,6 @@
-const fs = require('fs');
 const path = require('path');
 const multer = require('multer');
-
-const uploadDir = path.join(__dirname, '..', 'uploads');
-
-if (!fs.existsSync(uploadDir)) {
-  fs.mkdirSync(uploadDir, { recursive: true });
-}
+const { saveUploadedFile } = require('../utils/fileStore');
 
 const allowedExtensions = new Set([
   '.pdf',
@@ -38,14 +32,7 @@ const allowedMimeTypes = new Set([
   'application/csv',
 ]);
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, uploadDir),
-  filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || '').toLowerCase();
-    const unique = `${Date.now()}-${Math.round(Math.random() * 1e9)}${ext}`;
-    cb(null, unique);
-  },
-});
+const storage = multer.memoryStorage();
 
 const fileFilter = (_req, file, cb) => {
   const ext = path.extname(file.originalname || '').toLowerCase();
@@ -84,8 +71,27 @@ const handleUploadError = (err, req, res, next) => {
   return res.status(err.status || 400).json({ message: err.message || 'Unable to upload file' });
 };
 
+const persistUploads = async (req, res, next) => {
+  try {
+    const files = req.files || (req.file ? [req.file] : []);
+
+    for (const file of files) {
+      file.filename = await saveUploadedFile(file);
+    }
+
+    next();
+  } catch (error) {
+    next(error);
+  }
+};
+
 const uploadTaskFiles = (req, res, next) => {
-  upload.array('files', 10)(req, res, (err) => handleUploadError(err, req, res, next));
+  upload.array('files', 10)(req, res, (err) => {
+    handleUploadError(err, req, res, (uploadError) => {
+      if (uploadError) return;
+      persistUploads(req, res, next);
+    });
+  });
 };
 
 const logoFilter = (_req, file, cb) => {
@@ -107,11 +113,15 @@ const logoUpload = multer({
 });
 
 const uploadCompanyLogo = (req, res, next) => {
-  logoUpload.single('companyLogo')(req, res, (err) => handleUploadError(err, req, res, next));
+  logoUpload.single('companyLogo')(req, res, (err) => {
+    handleUploadError(err, req, res, (uploadError) => {
+      if (uploadError) return;
+      persistUploads(req, res, next);
+    });
+  });
 };
 
 module.exports = {
   uploadTaskFiles,
   uploadCompanyLogo,
-  uploadDir,
 };
