@@ -348,7 +348,8 @@ const DailyReportsPage = ({ embedded = false }) => {
             <div className="page-card p-6 text-sm text-slate-500">No daily summaries found.</div>
           )}
 
-          {reports.map((report) => (
+          {!isBoss &&
+            reports.map((report) => (
             <article key={`detail-${report._id}`} className="page-card p-5">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>

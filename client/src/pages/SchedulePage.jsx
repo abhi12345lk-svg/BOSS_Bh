@@ -69,8 +69,10 @@ const SchedulePage = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">My Daily Schedule</h1>
-          <p className="mt-1 text-sm text-slate-500">Agenda times are shown in IST.</p>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Schedule</h1>
+          <p className="mt-1 text-sm text-slate-500">
+            {view === 'own' ? 'Your agenda for the selected day (IST).' : 'Non-private items from the other role.'}
+          </p>
         </div>
         {view === 'own' && (
           <button
@@ -113,7 +115,7 @@ const SchedulePage = () => {
               view === 'other' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 bg-white text-slate-700'
             }`}
           >
-            Admin / Employee shared schedule
+            Shared (non-private)
           </button>
         </div>
       </div>

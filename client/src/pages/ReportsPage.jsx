@@ -11,7 +11,7 @@ const hubTabs = [
 const ReportsPage = () => {
   const { isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const tab = searchParams.get('tab') || 'tasks';
+  const tab = searchParams.get('tab') || (isBoss ? 'tasks' : 'daily');
 
   const setTab = (id) => {
     setSearchParams(id === 'tasks' ? {} : { tab: id }, { replace: true });

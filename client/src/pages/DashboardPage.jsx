@@ -55,7 +55,7 @@ const DashboardPage = () => {
         <p className="text-sm text-slate-500">Welcome back,</p>
         <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">{user?.name}</p>
         <p className="mt-2 text-sm text-slate-500">
-          Here is your overview for today in IST.
+          {isBoss ? 'Admin overview for today (IST).' : 'Your assigned work for today (IST).'}
         </p>
       </div>
 
@@ -77,9 +77,14 @@ const DashboardPage = () => {
         <article className="page-card p-5">
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">What is pending</p>
           <p className="mt-2 text-2xl font-semibold text-slate-900">{data.pendingTasksCount}</p>
-          <p className="mt-4 text-sm text-slate-500">Open tasks still assigned to you.</p>
-          <Link to="/tasks?view=my" className="mt-4 inline-block text-sm text-slate-900 underline">
-            View my tasks
+          <p className="mt-4 text-sm text-slate-500">
+            {isBoss ? 'Active tasks across the team.' : 'Open tasks assigned to you.'}
+          </p>
+          <Link
+            to={isBoss ? '/tasks?view=assigned' : '/tasks'}
+            className="mt-4 inline-block text-sm text-slate-900 underline"
+          >
+            {isBoss ? 'View team tasks' : 'View my tasks'}
           </Link>
         </article>
 
@@ -100,20 +105,32 @@ const DashboardPage = () => {
 
       <section className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">Pending tasks</p>
+          <p className="text-xs text-slate-500">{isBoss ? 'Employee pending' : 'Pending tasks'}</p>
           <p className="mt-2 text-xl font-semibold">{data.pendingTasksCount}</p>
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">Completed tasks</p>
+          <p className="text-xs text-slate-500">{isBoss ? 'Employee completed' : 'Completed tasks'}</p>
           <p className="mt-2 text-xl font-semibold">{data.completedTasksCount}</p>
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">Overdue tasks</p>
+          <p className="text-xs text-slate-500">{isBoss ? 'Employee overdue' : 'Overdue tasks'}</p>
           <p className="mt-2 text-xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500">{isBoss ? 'Daily summaries' : 'My daily summary'}</p>
-          <p className="mt-2 text-xl font-semibold capitalize">{data.todayReportStatus}</p>
+          <p className="text-xs text-slate-500">{isBoss ? 'Employee daily logs' : 'My daily summary'}</p>
+          {isBoss ? (
+            <>
+              <p className="mt-2 text-xl font-semibold">
+                {(data.bossOverview?.employeeDaily || []).filter((row) => row.submitted).length}/
+                {(data.bossOverview?.employeeDaily || []).length}
+              </p>
+              <Link to="/reports?tab=daily" className="mt-2 inline-block text-xs text-slate-600 underline">
+                Open daily reports
+              </Link>
+            </>
+          ) : (
+            <p className="mt-2 text-xl font-semibold capitalize">{data.todayReportStatus}</p>
+          )}
         </article>
       </section>
 

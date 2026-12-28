@@ -60,6 +60,17 @@ const NewTaskModal = ({ open, onClose, onCreated }) => {
         return;
       }
 
+      const assigningOthers =
+        isBoss &&
+        assignees.some(
+          (id) => String(id) !== String(user?.id || user?._id)
+        );
+      if (assigningOthers && !form.dueAt?.trim()) {
+        toast.error('Set a due date when assigning tasks to employees');
+        setSubmitting(false);
+        return;
+      }
+
       await api.post('/tasks', {
         title: form.title,
         description: form.description,

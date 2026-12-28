@@ -88,15 +88,41 @@ const getDashboard = async (req, res) => {
       const employees = await User.find({ role: 'BUSINESS_HEAD', isActive: true }).select('name email role');
       const employeeIds = employees.map((user) => user._id);
 
-      const [employeePendingTasks, dailyReportsToday, statusGroups, pendingTaskRequests, pendingReviews, pendingRevisions] =
-        await Promise.all([
+      const employeeTaskBase = {
+        assignedTo: { $in: employeeIds },
+        isArchived: { $ne: true },
+      };
+
+      const [
+        employeePendingTasks,
+        employeePendingCount,
+        employeeCompletedCount,
+        employeeOverdueCount,
+        dailyReportsToday,
+        statusGroups,
+        pendingTaskRequests,
+        pendingReviews,
+        pendingRevisions,
+      ] = await Promise.all([
           populateTask(
             Task.find({
-              assignedTo: { $in: employeeIds },
-              isArchived: { $ne: true },
+              ...employeeTaskBase,
               status: { $in: ACTIVE_STATUSES },
             }).sort({ dueAt: 1, createdAt: -1 })
           ),
+          employeeIds.length
+            ? Task.countDocuments({ ...employeeTaskBase, status: { $in: ACTIVE_STATUSES } })
+            : 0,
+          employeeIds.length
+            ? Task.countDocuments({ ...employeeTaskBase, status: { $in: COMPLETED_STATUSES } })
+            : 0,
+          employeeIds.length
+            ? Task.countDocuments({
+                ...employeeTaskBase,
+                dueAt: { $lt: now },
+                status: { $nin: COMPLETED_STATUSES },
+              })
+            : 0,
           employeeIds.length
             ? DailyReport.find({ userId: { $in: employeeIds }, reportDate: todayKey })
             : [],
@@ -150,6 +176,10 @@ const getDashboard = async (req, res) => {
       });
 
       const overdueAssigned = employeePendingTasks.filter((task) => isOverdueTask(task, now));
+
+      payload.pendingTasksCount = employeePendingCount;
+      payload.completedTasksCount = employeeCompletedCount;
+      payload.overdueTasksCount = employeeOverdueCount;
 
       payload.bossOverview = {
         employeePendingTasks: employeePendingTasks.map((task) => serializeTask(task, now)),
