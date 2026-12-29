@@ -76,8 +76,8 @@ const LoginPage = () => {
 
   const signIn = async (id, pass, role) => {
     const email = normalizeLoginId(id);
-    if (!email || !email.includes('@')) {
-      const msg = 'Please enter a valid registered email address.';
+    if (!email) {
+      const msg = 'Please enter your User ID or email.';
       setLoginError(msg);
       toast.error(msg);
       return;
@@ -274,7 +274,7 @@ const LoginPage = () => {
                 <input
                   id="login-user-id"
                   name="ins-portal-account"
-                  type="email"
+                  type="text"
                   value={loginId}
                   onChange={(event) => setLoginId(event.target.value)}
                   onFocus={() => setFieldsEditable(true)}
@@ -282,7 +282,7 @@ const LoginPage = () => {
                   readOnly={!fieldsEditable}
                   className="ins-field cursor-text !pl-10"
                   autoComplete="off"
-                  placeholder="name@company.com"
+                  placeholder="Enter your User ID or email"
                   required
                 />
               </div>
@@ -377,14 +377,14 @@ const LoginPage = () => {
             <form className="mt-5 space-y-4" onSubmit={handleForgotPassword}>
               <label className="block">
                 <span className="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                  Registered Email
+                  Registered User ID / Email
                 </span>
                 <input
-                  type="email"
+                  type="text"
                   value={forgotEmail}
                   onChange={(event) => setForgotEmail(event.target.value)}
                   className="ins-field"
-                  placeholder="name@company.com"
+                  placeholder="Enter your User ID or email"
                   required
                 />
               </label>
