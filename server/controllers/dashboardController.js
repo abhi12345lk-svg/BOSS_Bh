@@ -117,7 +117,6 @@ const getDashboard = async (req, res) => {
       req.user.role === 'BOSS'
         ? {
             isArchived: { $ne: true },
-            $or: [{ assignedBy: userId }, { assignedTo: userId }],
             $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
           }
         : assignedToMe;
@@ -188,7 +187,6 @@ const getDashboard = async (req, res) => {
 
       const employeeTaskBase = {
         assignedTo: { $in: employeeIds },
-        assignedBy: userId,
         isArchived: { $ne: true },
         $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
       };
@@ -243,19 +241,12 @@ const getDashboard = async (req, res) => {
             {
               $match: {
                 isArchived: { $ne: true },
-                $or: [{ assignedBy: userId }, { assignedTo: userId }],
                 $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
               },
             },
             { $group: { _id: '$status', count: { $sum: 1 } } },
           ]),
-          populateTask(
-            Task.find({
-              isArchived: { $ne: true },
-              isRequest: true,
-              requestStatus: 'PENDING',
-            }).sort({ createdAt: -1 })
-          ),
+          Promise.resolve([]),
           populateTask(
             Task.find({
               isArchived: { $ne: true },

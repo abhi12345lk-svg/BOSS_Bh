@@ -122,14 +122,8 @@ const listTasks = async (req, res) => {
     const excludePendingRequests = {
       $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
     };
-    // Admin oversees tasks they assigned, tasks assigned to them, and BH requests (never BH private self-tasks).
-    const bossScopeClause = {
-      $or: [
-        { assignedBy: req.user._id },
-        { assignedTo: req.user._id },
-        { isRequest: true },
-      ],
-    };
+    // Admin oversees all non-archived tasks across the team and personal workspace.
+    const bossScopeClause = excludePendingRequests;
 
     if (req.user.role === 'BOSS') {
       filter.$and = [...(filter.$and || []), bossScopeClause];
@@ -139,13 +133,8 @@ const listTasks = async (req, res) => {
       return res.status(403).json({ message: 'You do not have access to this task view' });
     }
 
-    if (normalizedView === 'sent_requests') {
-      if (req.user.role === 'BOSS') {
-        return res.status(403).json({ message: 'Use the Requests tab to review Employee requests' });
-      }
-      filter.assignedBy = req.user._id;
-      filter.isRequest = true;
-      filter.requestStatus = 'PENDING';
+    if (normalizedView === 'sent_requests' || normalizedView === 'requests') {
+      filter._id = null;
     }
 
     if (normalizedView === 'my') {
@@ -198,7 +187,6 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'assigned' && req.user.role === 'BOSS') {
       filter.assignedTo = { $ne: req.user._id };
-      filter.assignedBy = req.user._id;
       filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
@@ -217,15 +205,12 @@ const listTasks = async (req, res) => {
     const countBase = { isArchived: { $ne: true } };
     if (req.user.role === 'BOSS') {
       countBase.$and = [bossScopeClause];
-      if (assignedTo && isValidObjectId(assignedTo) && !['personal', 'requests'].includes(normalizedView)) {
+      if (assignedTo && isValidObjectId(assignedTo) && normalizedView !== 'personal') {
         countBase.assignedTo = assignedTo;
       }
     } else {
-      countBase.$or = [
-        { assignedTo: req.user._id },
-        { assignedBy: req.user._id, assignedTo: req.user._id },
-        { assignedBy: req.user._id, isRequest: true },
-      ];
+      countBase.assignedTo = req.user._id;
+      countBase.$and = [excludePendingRequests];
     }
 
     const { start: todayStart, end: todayEnd } = getIstDayBounds(now);
@@ -270,7 +255,7 @@ const listTasks = async (req, res) => {
 
       if (isToMe) counts.my += 1;
       if (req.user.role === 'BOSS') {
-        if (!isToMe && isByMe) counts.assigned += 1;
+        if (!isToMe) counts.assigned += 1;
         if (isToMe) counts.personal += 1;
       }
 
@@ -341,7 +326,7 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
   const uniqueIds = [...new Set(rawIds.map((id) => String(id)).filter(Boolean))];
 
   if (!uniqueIds.length) {
-    return [{ assignee: user, isRequest: false, requestStatus: 'NONE' }];
+    return { plans: [{ assignee: user, isRequest: false, requestStatus: 'NONE' }] };
   }
 
   const plans = [];
@@ -352,28 +337,17 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
       return { error: 'One or more assignees were not found', status: 400 };
     }
 
-    let isRequest = false;
-    let requestStatus = 'NONE';
-
     if (user.role === 'BOSS') {
       if (!['BOSS', 'BUSINESS_HEAD'].includes(assignee.role)) {
         return { error: 'Admin can assign tasks only to Admin or Employee accounts', status: 400 };
       }
+      plans.push({ assignee, isRequest: false, requestStatus: 'NONE' });
     } else if (user.role === 'BUSINESS_HEAD') {
-      if (idsEqual(assignee._id, user._id)) {
-        isRequest = false;
-      } else if (assignee.role === 'BOSS') {
-        if (uniqueIds.length > 1) {
-          return { error: 'Send only one request to the Admin at a time', status: 400 };
-        }
-        isRequest = true;
-        requestStatus = 'PENDING';
-      } else {
-        return { error: 'Employee can create personal tasks or send a request to the Admin', status: 403 };
+      if (!idsEqual(assignee._id, user._id)) {
+        return { error: 'Employees can only create tasks for their own queue', status: 403 };
       }
+      plans.push({ assignee, isRequest: false, requestStatus: 'NONE' });
     }
-
-    plans.push({ assignee, isRequest, requestStatus });
   }
 
   return { plans };
@@ -469,12 +443,11 @@ const createTask = async (req, res) => {
         entityId: task._id,
       });
 
-      if (isRequest) {
-        await createNotification({
-          userId: assignee._id,
-          title: 'New task request',
-          message: `${req.user.name} requested: ${task.title}`,
-          type: 'TASK_REQUEST',
+      if (req.user.role === 'BUSINESS_HEAD') {
+        await notifyBossUsers({
+          title: 'Employee added task',
+          message: `${req.user.name} created: ${task.title}`,
+          type: 'TASK_CREATED',
         });
       } else if (!idsEqual(assignee._id, req.user._id)) {
         const startDate = task.startAt ? new Date(task.startAt) : null;

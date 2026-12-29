@@ -32,12 +32,14 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
 
     const loadUsers = async () => {
       try {
-        const { data } = await api.get('/users');
-        const loadedUsers = data.users || [];
-        setUsers(loadedUsers);
+        const selfId = userIdOf(user);
 
-        if (editTask?._id) {
-          const assigneeId = userIdOf(editTask.assignedTo);
+        if (isEditing && editTask?._id) {
+          if (isBoss) {
+            const { data } = await api.get('/users');
+            setUsers(data.users || []);
+          }
+          const assigneeId = userIdOf(editTask.assignedTo) || selfId;
           setForm({
             title: editTask.title || '',
             description: editTask.description || '',
@@ -52,12 +54,19 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
           return;
         }
 
-        const selfId = userIdOf(user);
-        const initialId =
-          isBoss && defaultAssigneeId && loadedUsers.some((item) => item.id === defaultAssigneeId)
-            ? defaultAssigneeId
-            : selfId;
-        setForm({ ...emptyForm, assignedTo: initialId, assignedToIds: initialId ? [initialId] : [] });
+        if (isBoss) {
+          const { data } = await api.get('/users');
+          const loadedUsers = data.users || [];
+          setUsers(loadedUsers);
+          const initialId =
+            defaultAssigneeId && loadedUsers.some((item) => item.id === defaultAssigneeId)
+              ? defaultAssigneeId
+              : selfId;
+          setForm({ ...emptyForm, assignedTo: initialId, assignedToIds: initialId ? [initialId] : [] });
+        } else {
+          setUsers([]);
+          setForm({ ...emptyForm, assignedTo: selfId, assignedToIds: selfId ? [selfId] : [] });
+        }
       } catch (error) {
         toast.error(error.response?.data?.message || 'Unable to load users');
       }
@@ -65,13 +74,12 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
 
     loadUsers();
     return undefined;
-  }, [open, user, editTask, isBoss, defaultAssigneeId]);
+  }, [open, user, editTask, isBoss, isEditing, defaultAssigneeId]);
 
   if (!open) return null;
 
-  const selectedSingleUser = users.find((item) => item.id === form.assignedTo);
-  const isEmployeeRequest = !isBoss && !isEditing && selectedSingleUser?.role === 'BOSS';
   const hasAnchorDate = Boolean(form.dueAt?.trim() || form.startAt?.trim());
+  const minIstLocal = !isEditing ? isoToIstLocal(new Date()) : undefined;
 
   const updateField = (field) => (event) => {
     const value = event.target.value;
@@ -103,6 +111,12 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
         return;
       }
 
+      if (!isEditing && dueIso && new Date(dueIso) <= new Date()) {
+        toast.error('Due date & time must be in the future (IST)');
+        setSubmitting(false);
+        return;
+      }
+
       if (isEditing) {
         const assigningOther = isBoss && form.assignedTo && form.assignedTo !== userIdOf(user);
         if (assigningOther && !dueIso) {
@@ -120,14 +134,14 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
           ...(isBoss && form.assignedTo ? { assignedTo: form.assignedTo } : {}),
         });
         toast.success('Task updated');
+        emitSync();
         onCreated?.();
         onClose();
         return;
       }
 
-      const assignees = isBoss
-        ? form.assignedToIds.filter(Boolean)
-        : [form.assignedTo].filter(Boolean);
+      const selfId = userIdOf(user);
+      const assignees = isBoss ? form.assignedToIds.filter(Boolean) : [selfId].filter(Boolean);
 
       if (!assignees.length) {
         toast.error('Select at least one assignee');
@@ -135,7 +149,6 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
         return;
       }
 
-      const selfId = userIdOf(user);
       const assigningOthers = isBoss && assignees.some((id) => id !== selfId);
       if (assigningOthers && !dueIso) {
         toast.error('Set a due date & time when assigning tasks to Employees');
@@ -143,7 +156,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
         return;
       }
 
-      if (!isEmployeeRequest && form.reminderPreset !== 'none') {
+      if (form.reminderPreset !== 'none') {
         if (form.reminderPreset === 'custom') {
           const customIso = istLocalToIso(form.customRemindAt);
           if (!customIso || new Date(customIso) <= new Date()) {
@@ -165,21 +178,17 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
         priority: form.priority,
         startAt: startIso,
         dueAt: dueIso,
-        reminderPreset: isEmployeeRequest ? 'none' : form.reminderPreset,
+        reminderPreset: form.reminderPreset,
         customRemindAt:
-          !isEmployeeRequest && form.reminderPreset === 'custom'
-            ? istLocalToIso(form.customRemindAt)
-            : null,
+          form.reminderPreset === 'custom' ? istLocalToIso(form.customRemindAt) : null,
       });
 
       toast.success(
-        isEmployeeRequest
-          ? 'Request sent to Admin'
-          : isBoss
-            ? assignees.length > 1
-              ? 'Tasks assigned'
-              : 'Task created'
-            : 'Task saved'
+        isBoss
+          ? assignees.length > 1
+            ? 'Tasks assigned'
+            : 'Task created'
+          : 'Task created & synced with Admin'
       );
       emitSync();
       onCreated?.();
@@ -191,63 +200,70 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
     }
   };
 
-  const modalTitle = isEditing
-    ? 'Edit task'
-    : isBoss
-      ? 'Create or assign task'
-      : isEmployeeRequest
-        ? 'Request task from Admin'
-        : 'New task / request';
+  const modalTitle = isEditing ? 'Edit task' : isBoss ? 'Create or assign task' : 'New task';
 
   return (
-    <div className="ins-modal-overlay bg-slate-900/40">
-      <div className="ins-modal-panel max-w-xl">
+    <div className="ins-modal-overlay bg-slate-900/45 backdrop-blur-[2px]">
+      <div className="ins-modal-panel max-w-xl bg-white dark:bg-slate-900">
         <div className="flex items-start justify-between">
           <div>
-            <h2 className="text-lg font-semibold text-slate-900">{modalTitle}</h2>
-            <p className="mt-1 text-sm text-slate-500">
-              {isEmployeeRequest
-                ? 'Sent to Admin for approval before work begins. Times are in IST.'
-                : 'Schedule for today or a future date. Dates and times are in IST.'}
+            <h2 className="text-lg font-semibold text-slate-900 dark:text-slate-100">{modalTitle}</h2>
+            <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+              {isBoss
+                ? 'Schedule for today or a future date. Times are in IST.'
+                : 'Tasks you create appear immediately in your list and on the Admin dashboard (IST).'}
             </p>
           </div>
-          <button type="button" className="text-slate-500 hover:text-slate-900" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"
+            onClick={onClose}
+            aria-label="Close"
+          >
             <X size={18} />
           </button>
         </div>
 
         <form className="mt-5 space-y-4" onSubmit={handleSubmit}>
           <label className="block">
-            <span className="mb-1.5 block text-sm text-slate-700">Title</span>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Title
+            </span>
             <input
               value={form.title}
               onChange={updateField('title')}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="ins-field"
+              placeholder="Enter task title"
               required
             />
           </label>
 
           <label className="block">
-            <span className="mb-1.5 block text-sm text-slate-700">Description</span>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Description
+            </span>
             <textarea
               value={form.description}
               onChange={updateField('description')}
               rows={3}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="ins-field min-h-[5rem] resize-y"
+              placeholder="Task details or deliverables"
             />
           </label>
 
           {isBoss && !isEditing ? (
             <fieldset className="block">
-              <legend className="mb-2 text-sm font-medium text-slate-700">Assign to</legend>
-              <p className="mb-2 text-xs text-slate-500">
+              <legend className="mb-1.5 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Assign to
+              </legend>
+              <p className="mb-2 text-xs text-slate-500 dark:text-slate-400">
                 Select Admin (personal), Employees, or both. Each assignee gets their own task.
               </p>
-              <div className="max-h-36 space-y-2 overflow-y-auto rounded-md border border-slate-200 p-3">
+              <div className="max-h-36 space-y-2 overflow-y-auto rounded-xl border border-slate-200 p-3 dark:border-slate-700">
                 {users.map((item) => {
                   const checked = form.assignedToIds.includes(item.id);
                   return (
-                    <label key={item.id} className="flex items-center gap-2 text-sm text-slate-700">
+                    <label key={item.id} className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-200">
                       <input
                         type="checkbox"
                         checked={checked}
@@ -271,11 +287,13 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
             </fieldset>
           ) : isBoss && isEditing ? (
             <label className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">Assign to</span>
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Assign to
+              </span>
               <select
                 value={form.assignedTo}
                 onChange={updateField('assignedTo')}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field"
                 required
               >
                 {users.map((item) => (
@@ -286,30 +304,22 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
               </select>
             </label>
           ) : !isEditing ? (
-            <label className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">Assign to</span>
-              <select
-                value={form.assignedTo}
-                onChange={updateField('assignedTo')}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
-                required
-              >
-                {users.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name} · {roleLabel(item.role)}
-                    {item.role === 'BOSS' ? ' (send as request)' : ' (personal task)'}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div className="rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
+              <span className="font-semibold text-slate-800 dark:text-slate-100">
+                Assigned to: {user?.name}
+              </span>{' '}
+              · Employee (synced directly with Admin)
+            </div>
           ) : null}
 
           <label className="block">
-            <span className="mb-1.5 block text-sm text-slate-700">Priority</span>
+            <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Priority
+            </span>
             <select
               value={form.priority}
               onChange={updateField('priority')}
-              className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+              className="ins-field"
             >
               <option value="HIGH">High</option>
               <option value="MEDIUM">Medium</option>
@@ -319,33 +329,41 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
 
           <div className="grid gap-4 sm:grid-cols-2">
             <label className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">Start Date & Time (IST)</span>
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Start Date &amp; Time (IST)
+              </span>
               <input
                 type="datetime-local"
+                min={minIstLocal}
                 value={form.startAt}
                 onChange={updateField('startAt')}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field"
               />
             </label>
             <label className="block">
-              <span className="mb-1.5 block text-sm text-slate-700">Due Date & Time (IST)</span>
+              <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                Due Date &amp; Time (IST)
+              </span>
               <input
                 type="datetime-local"
+                min={minIstLocal}
                 value={form.dueAt}
                 onChange={updateField('dueAt')}
-                className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                className="ins-field"
               />
             </label>
           </div>
 
-          {!isEditing && !isEmployeeRequest ? (
+          {!isEditing ? (
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block">
-                <span className="mb-1.5 block text-sm text-slate-700">Reminder timing</span>
+                <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  Reminder timing
+                </span>
                 <select
                   value={form.reminderPreset}
                   onChange={updateField('reminderPreset')}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                  className="ins-field"
                 >
                   <option value="none">None</option>
                   <option value="5m" disabled={!hasAnchorDate}>
@@ -370,12 +388,15 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
               </label>
               {form.reminderPreset === 'custom' && (
                 <label className="block">
-                  <span className="mb-1.5 block text-sm text-slate-700">Custom reminder (IST)</span>
+                  <span className="mb-1.5 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                    Custom reminder (IST)
+                  </span>
                   <input
                     type="datetime-local"
+                    min={minIstLocal}
                     value={form.customRemindAt}
                     onChange={updateField('customRemindAt')}
-                    className="w-full rounded-md border border-slate-300 px-3 py-2 text-sm outline-none focus:border-slate-900"
+                    className="ins-field"
                     required
                   />
                 </label>
@@ -386,15 +407,9 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
           <button
             type="submit"
             disabled={submitting}
-            className="w-full rounded-md bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+            className="w-full rounded-xl bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-slate-800 disabled:opacity-60"
           >
-            {submitting
-              ? 'Saving…'
-              : isEditing
-                ? 'Save changes'
-                : isEmployeeRequest
-                  ? 'Send request'
-                  : 'Create task'}
+            {submitting ? 'Saving…' : isEditing ? 'Save changes' : 'Create task'}
           </button>
         </form>
       </div>

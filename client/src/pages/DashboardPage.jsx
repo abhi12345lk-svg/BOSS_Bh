@@ -4,10 +4,8 @@ import toast from 'react-hot-toast';
 import {
   AlertTriangle,
   ArrowUpRight,
-  Ban,
   Bell,
   Calendar,
-  Check,
   CheckCircle2,
   Clock,
   FileText,
@@ -336,7 +334,6 @@ export default function DashboardPage() {
   const [selectedReportRow, setSelectedReportRow] = useState(null);
   const [feedbackDraft, setFeedbackDraft] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
-  const [actingRequestId, setActingRequestId] = useState(null);
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -366,20 +363,6 @@ export default function DashboardPage() {
   useLiveSync(() => {
     loadDashboard({ silent: true });
   });
-
-  const handleRequestAction = async (taskId, action) => {
-    setActingRequestId(taskId);
-    try {
-      await api.patch(`/tasks/${taskId}/request-action`, { action });
-      toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request declined');
-      emitSync();
-      await loadDashboard({ silent: true });
-    } catch (err) {
-      toast.error(err.response?.data?.message || 'Action failed');
-    } finally {
-      setActingRequestId(null);
-    }
-  };
 
   const handleSendFeedback = async (e) => {
     e.preventDefault();
@@ -425,16 +408,6 @@ export default function DashboardPage() {
 
   const actionFeedItems = isBoss
     ? [
-        ...(bossOverview.pendingTaskRequests || []).map((t) => ({
-          id: `req-${t._id}`,
-          kind: 'request',
-          task: t,
-          badge: 'Request',
-          badgeClass:
-            'bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800',
-          title: t.title,
-          meta: `From ${t.assignedBy?.name || 'Employee'} · Due ${t.dueDate ? formatISTDateTime(t.dueDate) : 'No deadline'}`,
-        })),
         ...(bossOverview.pendingReviews || []).map((t) => ({
           id: `rev-${t._id}`,
           kind: 'review',
@@ -757,7 +730,7 @@ export default function DashboardPage() {
                     Needs Your Action
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Requests, approvals &amp; due-date revisions
+                    Completions awaiting sign-off &amp; due-date revisions
                   </p>
                 </div>
                 <span className="rounded-full bg-slate-900 px-2.5 py-0.5 text-xs font-semibold text-white dark:bg-blue-600">
@@ -772,7 +745,7 @@ export default function DashboardPage() {
                     All caught up
                   </p>
                   <p className="mt-0.5 text-xs text-slate-400">
-                    No pending requests, approvals, or date revisions right now.
+                    No pending approvals or due-date revisions right now.
                   </p>
                 </div>
               ) : (
@@ -799,36 +772,13 @@ export default function DashboardPage() {
                             {item.meta}
                           </p>
                         </div>
-                        {item.kind === 'request' ? (
-                          <div className="flex shrink-0 items-center gap-1">
-                            <button
-                              type="button"
-                              disabled={actingRequestId === item.task._id}
-                              onClick={() => handleRequestAction(item.task._id, 'ACCEPT')}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50"
-                              title="Accept request"
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                            </button>
-                            <button
-                              type="button"
-                              disabled={actingRequestId === item.task._id}
-                              onClick={() => handleRequestAction(item.task._id, 'REJECT')}
-                              className="inline-flex h-7 w-7 items-center justify-center rounded-lg border border-slate-200 text-slate-600 hover:bg-rose-50 hover:text-rose-600 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
-                              title="Decline request"
-                            >
-                              <Ban className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => navigate(`/tasks/${item.task._id}`)}
-                            className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
-                          >
-                            Open
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          onClick={() => navigate(`/tasks/${item.task._id}`)}
+                          className="shrink-0 rounded-lg border border-slate-200 px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          Open
+                        </button>
                       </div>
                     </div>
                   ))}
@@ -1046,10 +996,10 @@ export default function DashboardPage() {
               </Link>
             ) : (
               <Link
-                to="/tasks?view=sent_requests"
+                to="/tasks?view=my"
                 className="font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300"
               >
-                Sent requests →
+                My tasks →
               </Link>
             )}
             <Link

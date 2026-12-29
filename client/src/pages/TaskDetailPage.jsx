@@ -131,17 +131,6 @@ const TaskDetailPage = () => {
     }
   };
 
-  const handleRequestAction = async (action) => {
-    try {
-      await api.patch(`/tasks/${id}/request-action`, { action });
-      await loadTask({ silent: true });
-      emitSync();
-      toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to update request');
-    }
-  };
-
   const handleUpload = async (event) => {
     const files = Array.from(event.target.files || []);
     event.target.value = '';
@@ -347,7 +336,6 @@ const TaskDetailPage = () => {
                 isBoss={isBoss}
                 onStatusPrompt={openStatusPrompt}
                 onCancel={handleCancel}
-                onRequestAction={handleRequestAction}
               />
 
               {isBoss && task.status === 'COMPLETED' && !isSelfPersonal && (

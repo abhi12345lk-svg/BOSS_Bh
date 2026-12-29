@@ -13,7 +13,7 @@ import { displayStatusClass, displayTaskStatus, priorityClass, userIdOf } from '
 
 const adminTabs = [
   { id: 'all', label: 'All', short: 'All' },
-  { id: 'assigned', label: 'Assigned to Employees', short: 'Employees' },
+  { id: 'assigned', label: 'Employee tasks', short: 'Employees' },
   { id: 'personal', label: 'My personal', short: 'Personal' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
@@ -23,7 +23,6 @@ const adminTabs = [
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
   { id: 'awaiting_approval', label: 'Awaiting approval', short: 'Approval' },
   { id: 'completed', label: 'Completed', short: 'Done' },
-  { id: 'requests', label: 'Requests', short: 'Requests' },
 ];
 
 const employeeTabs = [
@@ -36,7 +35,6 @@ const employeeTabs = [
   { id: 'overdue', label: 'Overdue', short: 'Overdue' },
   { id: 'awaiting_approval', label: 'Awaiting approval', short: 'Approval' },
   { id: 'completed', label: 'Completed', short: 'Done' },
-  { id: 'sent_requests', label: 'Sent requests', short: 'Requests' },
 ];
 
 const TasksPage = () => {
@@ -91,7 +89,7 @@ const TasksPage = () => {
     const params = {};
     if (nextView && nextView !== defaultTab) params.view = nextView;
     if (nextPriority) params.priority = nextPriority;
-    if (isBoss && nextAssignee && !['personal', 'requests'].includes(nextView || defaultTab)) {
+    if (isBoss && nextAssignee && nextView !== 'personal') {
       params.assignedTo = nextAssignee;
     }
     setSearchParams(params, { replace: true });
@@ -101,7 +99,7 @@ const TasksPage = () => {
     const params = {};
     if (activeTab !== 'all') params.view = activeTab;
     if (priorityFilter) params.priority = priorityFilter;
-    if (isBoss && assigneeFilter && !['personal', 'requests'].includes(activeTab)) {
+    if (isBoss && assigneeFilter && activeTab !== 'personal') {
       params.assignedTo = assigneeFilter;
     }
     if (debouncedSearch) params.search = debouncedSearch;
@@ -201,20 +199,10 @@ const TasksPage = () => {
     }
   };
 
-  const handleRequestAction = async (task, action) => {
-    try {
-      await api.patch(`/tasks/${task._id}/request-action`, { action });
-      toast.success(action === 'ACCEPT' ? 'Request accepted' : 'Request rejected');
-      await refresh();
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to update request');
-    }
-  };
-
   const hasFilters =
     activeTab !== defaultTab ||
     Boolean(priorityFilter) ||
-    Boolean(assigneeFilter && !['personal', 'requests'].includes(activeTab)) ||
+    Boolean(assigneeFilter && activeTab !== 'personal') ||
     Boolean(search.trim());
 
   const currentUserId = userIdOf(user);
@@ -223,13 +211,13 @@ const TasksPage = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
             {isBoss ? 'Tasks & assignments' : 'My tasks'}
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {isBoss
-              ? 'Create personal work, assign to Employees, review remarks, and approve completions.'
-              : 'Track assigned work, manage personal tasks, send requests to Admin, and update status.'}
+              ? 'Assign tasks to Employees, monitor Employee-created work, review remarks, and approve completions.'
+              : 'Track assigned tasks, create your own tasks synced with Admin, and update status.'}
           </p>
         </div>
         <button
@@ -240,7 +228,7 @@ const TasksPage = () => {
           }}
           className="ins-touch-btn w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
-          {isBoss ? 'New task / assignment' : 'New task / request'}
+          {isBoss ? 'New task / assignment' : 'New task'}
         </button>
       </div>
 
@@ -318,7 +306,7 @@ const TasksPage = () => {
           <option value="LOW">Low priority</option>
         </select>
 
-        {isBoss && bhUsers.length > 1 && !['personal', 'requests'].includes(activeTab) ? (
+        {isBoss && bhUsers.length > 0 && activeTab !== 'personal' ? (
           <select
             aria-label="Filter by Employee"
             value={assigneeFilter}
@@ -364,20 +352,22 @@ const TasksPage = () => {
         )}
         {!loading &&
           tasks.map((task) => {
-            const isSelfPersonal =
-              userIdOf(task.assignedBy) === currentUserId && userIdOf(task.assignedTo) === currentUserId;
+            const assignedById = userIdOf(task.assignedBy);
+            const assignedToId = userIdOf(task.assignedTo);
+            const isSelfPersonal = assignedById === currentUserId && assignedToId === currentUserId;
+            const isEmployeeSelfTask =
+              isBoss && assignedById === assignedToId && assignedToId !== currentUserId;
             const canEdit =
               !task.isArchived &&
               !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status) &&
-              !(task.isRequest && task.requestStatus === 'PENDING') &&
               (isBoss || isSelfPersonal);
 
             return (
-              <article key={task._id} className="rounded-lg border border-slate-200 bg-white p-4">
+              <article key={task._id} className="page-card p-4">
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
-                      <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline">
+                      <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100">
                         {task.title}
                       </Link>
                       <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
@@ -387,31 +377,35 @@ const TasksPage = () => {
                         {displayTaskStatus(task)}
                       </span>
                       {isSelfPersonal ? (
-                        <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600">
-                          Personal
+                        <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                          {isBoss ? 'Personal' : 'My task'}
+                        </span>
+                      ) : null}
+                      {isEmployeeSelfTask ? (
+                        <span className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                          Employee created
                         </span>
                       ) : null}
                       {task.revisedDueStatus === 'PENDING' && (
-                        <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+                        <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
                           Revised due pending
                         </span>
                       )}
                     </div>
-                    <p className="mt-1.5 text-sm text-slate-500">{task.description || 'No description'}</p>
-                    <p className="mt-1.5 text-xs text-slate-500">
+                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{task.description || 'No description'}</p>
+                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                       Assigned by {task.assignedBy?.name || '—'} · Assigned to {task.assignedTo?.name || '—'}
                       {task.startAt ? ` · Start ${formatISTDateTime(task.startAt)}` : ''}
                       {task.dueAt ? ` · Due ${formatISTDateTime(task.dueAt)}` : ''}
                     </p>
                   </div>
-                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 lg:w-auto lg:justify-end lg:border-0 lg:pt-0">
+                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 lg:w-auto lg:justify-end lg:border-0 lg:pt-0">
                     <TaskActions
                       task={task}
                       user={user}
                       isBoss={isBoss}
                       onStatusPrompt={openStatusPrompt}
                       onCancel={handleCancel}
-                      onRequestAction={handleRequestAction}
                       compact
                       mobileGrid
                     />
