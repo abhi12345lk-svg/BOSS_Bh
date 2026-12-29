@@ -11,38 +11,30 @@ export const LOGIN_COPY = {
   heroTitle: 'Task assignment, progress tracking, and daily reporting.',
   heroText: 'Admin and Employee panels for scheduled work, remarks, deadlines, and approvals.',
   formTitle: 'Sign in',
-  formSubtitle: 'Enter your User ID and password to continue.',
+  formSubtitle: 'Enter your email and password to continue.',
   roleLabel: 'Role',
-  userIdLabel: 'User ID',
+  userIdLabel: 'Email / User ID',
   passwordLabel: 'Password',
   submitLabel: 'Sign in',
   footer: 'Authorized users only.',
 };
 
-export const QUICK_LOGINS = [
+export const ROLE_OPTIONS = [
   {
     key: 'boss',
     roleLabel: 'Admin',
-    loginId: 'boss',
-    password: 'test',
-    email: 'test@test.com',
+    role: 'BOSS',
   },
   {
     key: 'bh',
     roleLabel: 'Employee',
-    loginId: 'emp',
-    password: 'test',
-    email: 'head@inextsoftware.in',
+    role: 'BUSINESS_HEAD',
   },
 ];
 
 const LOGIN_ID_ALIASES = {
   test: 'test@test.com',
   boss: 'test@test.com',
-  emp: 'head@inextsoftware.in',
-  employee: 'head@inextsoftware.in',
-  bh: 'head@inextsoftware.in',
-  head: 'head@inextsoftware.in',
 };
 
 export const normalizeLoginId = (value) => {

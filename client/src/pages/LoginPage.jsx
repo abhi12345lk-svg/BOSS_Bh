@@ -16,7 +16,7 @@ import {
 import api from '../api/axios';
 import BrandMark from '../components/BrandMark';
 import { useAuth } from '../context/AuthContext';
-import { COMPANY, LOGIN_COPY, QUICK_LOGINS, normalizeLoginId } from '../config/company';
+import { COMPANY, LOGIN_COPY, ROLE_OPTIONS, normalizeLoginId } from '../config/company';
 
 const readStoredTheme = () => {
   try {
@@ -47,9 +47,9 @@ const WORKFLOW_ITEMS = [
 const LoginPage = () => {
   const { isAuthenticated, loading, login } = useAuth();
   const navigate = useNavigate();
-  const [activeProfile, setActiveProfile] = useState(QUICK_LOGINS[0]);
-  const [loginId, setLoginId] = useState(QUICK_LOGINS[0].loginId);
-  const [password, setPassword] = useState(QUICK_LOGINS[0].password);
+  const [activeProfile, setActiveProfile] = useState(ROLE_OPTIONS[0]);
+  const [loginId, setLoginId] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [isDark, setIsDark] = useState(readStoredTheme);
   const [submitting, setSubmitting] = useState(false);
@@ -75,12 +75,11 @@ const LoginPage = () => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const signIn = async (id, pass, roleKey) => {
+  const signIn = async (id, pass, role) => {
     setSubmitting(true);
 
     try {
-      const expectedRole = roleKey === 'boss' ? 'BOSS' : 'BUSINESS_HEAD';
-      await login(normalizeLoginId(id), pass, expectedRole);
+      await login(normalizeLoginId(id), pass, role);
       toast.success('Signed in successfully');
       navigate('/dashboard', { replace: true });
     } catch (error) {
@@ -92,20 +91,11 @@ const LoginPage = () => {
 
   const handleLogin = async (event) => {
     event.preventDefault();
-    await signIn(loginId, password, activeProfile.key);
+    await signIn(loginId, password, activeProfile.role);
   };
 
   const handleRoleSelect = (profile) => {
-    const isUsingDemoCreds = QUICK_LOGINS.some(
-      (item) =>
-        item.loginId === loginId.trim().toLowerCase() &&
-        item.password === password
-    );
     setActiveProfile(profile);
-    if (isUsingDemoCreds || (!loginId.trim() && !password)) {
-      setLoginId(profile.loginId);
-      setPassword(profile.password);
-    }
   };
 
   const handleForgotPassword = async (event) => {
@@ -249,7 +239,7 @@ const LoginPage = () => {
               {LOGIN_COPY.roleLabel}
             </p>
             <div className="ins-role-switch" role="tablist" aria-label="Role">
-              {QUICK_LOGINS.map((profile) => {
+              {ROLE_OPTIONS.map((profile) => {
                 const Icon = profile.key === 'boss' ? ShieldCheck : Briefcase;
                 return (
                   <button
