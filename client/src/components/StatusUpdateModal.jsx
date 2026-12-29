@@ -7,6 +7,7 @@ const titles = {
   IN_PROGRESS: 'Start task',
   COMPLETED: 'Submit for approval',
   DELAYED: 'Report delay',
+  SEND_BACK: 'Send back for more work',
 };
 
 const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
@@ -24,6 +25,11 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (status === 'SEND_BACK') {
+      await onSubmit({ sendBack: true, adminFeedback: remark });
+      return;
+    }
+
     const payload = { status, remark };
     if (status === 'DELAYED') {
       const expectedIso = istLocalToIso(expectedAt);
@@ -68,7 +74,13 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
 
           <label className="block">
             <span className="mb-1.5 block text-sm text-slate-700">
-              {status === 'COMPLETED' ? 'Completion remark' : status === 'DELAYED' ? 'Reason for delay' : 'Progress remark'}
+              {status === 'COMPLETED'
+                ? 'Completion remark'
+                : status === 'DELAYED'
+                  ? 'Reason for delay'
+                  : status === 'SEND_BACK'
+                    ? 'Feedback for Business Head'
+                    : 'Progress remark'}
             </span>
             <textarea
               value={remark}
@@ -76,7 +88,11 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
               rows={4}
               required
               className="ins-field min-h-[6rem] resize-y"
-              placeholder="Explain what is done, blocked, or planned next"
+              placeholder={
+                status === 'SEND_BACK'
+                  ? 'Explain what needs to be updated before approval'
+                  : 'Explain what is done, blocked, or planned next'
+              }
             />
           </label>
 
@@ -85,7 +101,7 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
             disabled={submitting}
             className="ins-btn-primary ins-touch-btn disabled:opacity-60"
           >
-            {submitting ? 'Saving…' : 'Save update'}
+            {submitting ? 'Saving…' : status === 'SEND_BACK' ? 'Send back' : 'Save update'}
           </button>
         </form>
       </div>

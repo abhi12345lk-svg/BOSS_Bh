@@ -48,9 +48,8 @@ const recordStatusRemark = async ({ taskId, userId, text, remarkType }) => {
 
 const requireEmployeeRemark = (user, task, remark) => {
   const isAssignee = idsEqual(task.assignedTo, user._id);
-  const isBoss = user.role === 'BOSS';
   const isPersonal = idsEqual(task.assignedBy, user._id) && isAssignee;
-  if (isBoss && isPersonal) return null;
+  if (isPersonal) return null;
   if (!isAssignee) return null;
   if (!String(remark || '').trim()) {
     return 'A remark is required when you update task status';
@@ -123,6 +122,18 @@ const listTasks = async (req, res) => {
     const excludePendingRequests = {
       $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
     };
+    // Admin oversees tasks they assigned, tasks assigned to them, and BH requests (never BH private self-tasks).
+    const bossScopeClause = {
+      $or: [
+        { assignedBy: req.user._id },
+        { assignedTo: req.user._id },
+        { isRequest: true },
+      ],
+    };
+
+    if (req.user.role === 'BOSS') {
+      filter.$and = [...(filter.$and || []), bossScopeClause];
+    }
 
     if (req.user.role !== 'BOSS' && ['assigned', 'personal', 'requests'].includes(normalizedView)) {
       return res.status(403).json({ message: 'You do not have access to this task view' });
@@ -162,16 +173,6 @@ const listTasks = async (req, res) => {
       filter.requestStatus = 'PENDING';
     }
 
-    if (normalizedView === 'today') {
-      const { start, end } = getIstDayBounds(now);
-      filter.$and = [...(filter.$and || []), excludePendingRequests];
-      const todayTasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
-      const filtered = todayTasks.filter((task) => isTaskActiveOnDate(task, start, end, now));
-      return res.json({
-        tasks: filtered.map((task) => serializeTask(task, now)),
-      });
-    }
-
     if (normalizedView === 'upcoming') {
       filter.startAt = { $gt: now };
       if (!status) filter.status = 'PENDING';
@@ -197,6 +198,7 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'assigned' && req.user.role === 'BOSS') {
       filter.assignedTo = { $ne: req.user._id };
+      filter.assignedBy = req.user._id;
       filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
@@ -211,10 +213,82 @@ const listTasks = async (req, res) => {
       }
     }
 
-    const tasks = await populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 }));
+    // Build tab counts across the user's visible scope (respecting priority/assignedTo/search filters if any)
+    const countBase = { isArchived: { $ne: true } };
+    if (req.user.role === 'BOSS') {
+      countBase.$and = [bossScopeClause];
+      if (assignedTo && isValidObjectId(assignedTo) && !['personal', 'requests'].includes(normalizedView)) {
+        countBase.assignedTo = assignedTo;
+      }
+    } else {
+      countBase.$or = [
+        { assignedTo: req.user._id },
+        { assignedBy: req.user._id, assignedTo: req.user._id },
+        { assignedBy: req.user._id, isRequest: true },
+      ];
+    }
+
+    const { start: todayStart, end: todayEnd } = getIstDayBounds(now);
+
+    const [rawTasks, scopeTasks] = await Promise.all([
+      populateTask(Task.find(filter).sort({ dueAt: 1, createdAt: -1 })),
+      Task.find(countBase).select('assignedBy assignedTo status isRequest requestStatus startAt dueAt'),
+    ]);
+
+    const finalTasks =
+      normalizedView === 'today'
+        ? rawTasks.filter((task) => isTaskActiveOnDate(task, todayStart, todayEnd, now))
+        : rawTasks;
+
+    const counts = {
+      all: scopeTasks.length,
+      my: 0,
+      assigned: 0,
+      personal: 0,
+      today: 0,
+      upcoming: 0,
+      pending: 0,
+      in_progress: 0,
+      delayed: 0,
+      overdue: 0,
+      awaiting_approval: 0,
+      completed: 0,
+      requests: 0,
+      sent_requests: 0,
+    };
+
+    for (const item of scopeTasks) {
+      const isPendingReq = item.isRequest && item.requestStatus === 'PENDING';
+      const isToMe = idsEqual(item.assignedTo, req.user._id);
+      const isByMe = idsEqual(item.assignedBy, req.user._id);
+
+      if (isPendingReq) {
+        if (req.user.role === 'BOSS') counts.requests += 1;
+        if (isByMe && req.user.role !== 'BOSS') counts.sent_requests += 1;
+        continue;
+      }
+
+      if (isToMe) counts.my += 1;
+      if (req.user.role === 'BOSS') {
+        if (!isToMe && isByMe) counts.assigned += 1;
+        if (isToMe) counts.personal += 1;
+      }
+
+      if (isTaskActiveOnDate(item, todayStart, todayEnd, now)) counts.today += 1;
+      if (item.status === 'PENDING' && item.startAt && new Date(item.startAt) > now) counts.upcoming += 1;
+      if (item.status === 'PENDING') counts.pending += 1;
+      if (item.status === 'IN_PROGRESS') counts.in_progress += 1;
+      if (item.status === 'DELAYED') counts.delayed += 1;
+      if (item.dueAt && new Date(item.dueAt) < now && !COMPLETED_STATUSES.includes(item.status)) {
+        counts.overdue += 1;
+      }
+      if (item.status === 'COMPLETED') counts.awaiting_approval += 1;
+      if (item.status === 'REVIEWED') counts.completed += 1;
+    }
 
     return res.json({
-      tasks: tasks.map((task) => serializeTask(task, now)),
+      tasks: finalTasks.map((task) => serializeTask(task, now)),
+      counts,
     });
   } catch (error) {
     console.error(error);
@@ -582,7 +656,7 @@ const updateTaskStatus = async (req, res) => {
     const sendBack = Boolean(req.body.sendBack);
     const isBoss = req.user.role === 'BOSS';
     const isAssignee = idsEqual(task.assignedTo, req.user._id);
-    const isOwnBossTask = isBoss && isAssignee;
+    const isOwnPersonalTask = idsEqual(task.assignedBy, req.user._id) && isAssignee;
 
     if (sendBack || nextStatus === 'REVIEWED') {
       if (!isBoss) {
@@ -666,7 +740,7 @@ const updateTaskStatus = async (req, res) => {
         type: 'TASK_DELAY',
       });
     } else if (nextStatus === 'COMPLETED') {
-      const canCompleteDirectly = isOwnBossTask && ['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status);
+      const canCompleteDirectly = isOwnPersonalTask && ['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status);
       const canCompleteNormally = ['IN_PROGRESS', 'DELAYED'].includes(task.status);
 
       if (!canCompleteDirectly && !canCompleteNormally) {
@@ -674,13 +748,11 @@ const updateTaskStatus = async (req, res) => {
       }
 
       const completionText = String(req.body.completionNotes || remark || '').trim();
-      if (!isBoss || !isOwnBossTask) {
-        if (!completionText) {
-          return res.status(400).json({ message: 'Completion remark is required' });
-        }
+      if (!isOwnPersonalTask && !completionText) {
+        return res.status(400).json({ message: 'Completion remark is required' });
       }
 
-      task.status = 'COMPLETED';
+      task.status = isOwnPersonalTask ? 'REVIEWED' : 'COMPLETED';
       task.completedAt = new Date();
       if (task.revisedDueStatus === 'PENDING') {
         task.revisedDueStatus = 'NONE';
@@ -695,14 +767,12 @@ const updateTaskStatus = async (req, res) => {
         });
       }
 
-      if (!isOwnBossTask) {
+      if (!isOwnPersonalTask) {
         await notifyBossUsers({
           title: 'Task submitted for approval',
           message: `${req.user.name} completed: ${task.title}`,
           type: 'TASK_REVIEW',
         });
-      } else if (isOwnBossTask) {
-        task.status = 'REVIEWED';
       }
     } else if (nextStatus === 'REVIEWED') {
       if (task.status !== 'COMPLETED') {

@@ -137,6 +137,7 @@ const listManagedUsers = async (req, res) => {
             {
               $match: {
                 assignedTo: { $in: userIds },
+                assignedBy: req.user._id,
                 isArchived: { $ne: true },
                 $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
               },

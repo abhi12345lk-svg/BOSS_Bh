@@ -132,7 +132,9 @@ const getDashboard = async (req, res) => {
 
       const employeeTaskBase = {
         assignedTo: { $in: employeeIds },
+        assignedBy: userId,
         isArchived: { $ne: true },
+        $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
       };
 
       const employeeTaskStats = () =>
@@ -185,6 +187,7 @@ const getDashboard = async (req, res) => {
             {
               $match: {
                 isArchived: { $ne: true },
+                $or: [{ assignedBy: userId }, { assignedTo: userId }],
                 $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
               },
             },

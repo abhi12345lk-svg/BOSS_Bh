@@ -43,11 +43,13 @@ const TasksPage = () => {
   const { user, isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [tasks, setTasks] = useState([]);
+  const [tabCounts, setTabCounts] = useState({});
   const [bhUsers, setBhUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
 
@@ -59,6 +61,13 @@ const TasksPage = () => {
   const priorityFilter = ['HIGH', 'MEDIUM', 'LOW'].includes(rawPriority) ? rawPriority : '';
   const assigneeFilter = isBoss ? searchParams.get('assignedTo') || '' : '';
   const activeTab = rawView && allowedIds.has(rawView) ? rawView : defaultTab;
+
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setDebouncedSearch(search.trim());
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   const updateParams = (nextView, nextPriority, nextAssignee = assigneeFilter) => {
     const params = {};
@@ -77,9 +86,9 @@ const TasksPage = () => {
     if (isBoss && assigneeFilter && !['personal', 'requests'].includes(activeTab)) {
       params.assignedTo = assigneeFilter;
     }
-    if (search.trim()) params.search = search.trim();
+    if (debouncedSearch) params.search = debouncedSearch;
     return params;
-  }, [activeTab, priorityFilter, assigneeFilter, isBoss, search]);
+  }, [activeTab, priorityFilter, assigneeFilter, isBoss, debouncedSearch]);
 
   const loadBhUsers = () => {
     if (!isBoss) return;
@@ -100,6 +109,7 @@ const TasksPage = () => {
     try {
       const { data } = await api.get('/tasks', { params: query });
       setTasks(data.tasks || []);
+      if (data.counts) setTabCounts(data.counts);
     } catch (error) {
       if (!silent) {
         toast.error(error.response?.data?.message || 'Unable to load tasks');
@@ -131,12 +141,16 @@ const TasksPage = () => {
 
   const openStatusPrompt = (task, status) => {
     const currentUserId = userIdOf(user);
-    const isPersonalBoss =
-      isBoss &&
+    const isSelfPersonal =
       userIdOf(task.assignedBy) === currentUserId &&
       userIdOf(task.assignedTo) === currentUserId;
 
-    if (isPersonalBoss && ['IN_PROGRESS', 'COMPLETED'].includes(status)) {
+    if (status === 'REVIEWED') {
+      submitStatusUpdate(task, { status: 'REVIEWED' });
+      return;
+    }
+
+    if ((isSelfPersonal || isBoss) && ['IN_PROGRESS', 'COMPLETED'].includes(status)) {
       submitStatusUpdate(task, { status });
       return;
     }
@@ -148,7 +162,7 @@ const TasksPage = () => {
     setStatusSubmitting(true);
     try {
       await api.patch(`/tasks/${task._id}/status`, payload);
-      toast.success('Task updated');
+      toast.success(payload.status === 'REVIEWED' ? 'Task approved' : 'Task updated');
       setStatusModal({ open: false, task: null, status: '' });
       await refresh();
     } catch (error) {
@@ -180,7 +194,12 @@ const TasksPage = () => {
   };
 
   const hasFilters =
-    activeTab !== defaultTab || Boolean(priorityFilter) || Boolean(assigneeFilter) || Boolean(search.trim());
+    activeTab !== defaultTab ||
+    Boolean(priorityFilter) ||
+    Boolean(assigneeFilter && !['personal', 'requests'].includes(activeTab)) ||
+    Boolean(search.trim());
+
+  const currentUserId = userIdOf(user);
 
   return (
     <div className="space-y-5">
@@ -192,7 +211,7 @@ const TasksPage = () => {
           <p className="mt-1 text-sm text-slate-500">
             {isBoss
               ? 'Create personal work, assign to Business Head, review remarks, and approve completions.'
-              : 'Track assigned work, send requests to Admin, and update status with remarks.'}
+              : 'Track assigned work, manage personal tasks, send requests to Admin, and update status.'}
           </p>
         </div>
         <button
@@ -208,33 +227,45 @@ const TasksPage = () => {
       </div>
 
       <div className="ins-tab-wrap">
-        {tabs.map((tab) => (
-          <button
-            key={`${tab.id}-desktop`}
-            type="button"
-            onClick={() => updateParams(tab.id, priorityFilter)}
-            className={`rounded-md border px-3 py-1.5 text-sm transition ${
-              activeTab === tab.id
-                ? 'border-slate-900 bg-slate-900 text-white'
-                : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
-            }`}
-          >
-            {tab.label}
-          </button>
-        ))}
+        {tabs.map((tab) => {
+          const count = tabCounts[tab.id];
+          return (
+            <button
+              key={`${tab.id}-desktop`}
+              type="button"
+              onClick={() => updateParams(tab.id, priorityFilter)}
+              className={`rounded-md border px-3 py-1.5 text-sm transition ${
+                activeTab === tab.id
+                  ? 'border-slate-900 bg-slate-900 text-white'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+              {typeof count === 'number' ? (
+                <span className={`ml-1.5 text-xs ${activeTab === tab.id ? 'text-slate-300' : 'text-slate-400'}`}>
+                  ({count})
+                </span>
+              ) : null}
+            </button>
+          );
+        })}
       </div>
 
       <div className="ins-tab-scroll -mx-1 px-1">
-        {tabs.map((tab) => (
-          <button
-            key={tab.id}
-            type="button"
-            onClick={() => updateParams(tab.id, priorityFilter)}
-            className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
-          >
-            {tab.short}
-          </button>
-        ))}
+        {tabs.map((tab) => {
+          const count = tabCounts[tab.id];
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => updateParams(tab.id, priorityFilter)}
+              className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
+            >
+              {tab.short}
+              {typeof count === 'number' ? ` (${count})` : ''}
+            </button>
+          );
+        })}
       </div>
 
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
@@ -290,6 +321,7 @@ const TasksPage = () => {
             type="button"
             onClick={() => {
               setSearch('');
+              setDebouncedSearch('');
               updateParams(defaultTab, '', '');
             }}
             className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
@@ -314,12 +346,12 @@ const TasksPage = () => {
         )}
         {!loading &&
           tasks.map((task) => {
-            const currentUserId = userIdOf(user);
             const isSelfPersonal =
               userIdOf(task.assignedBy) === currentUserId && userIdOf(task.assignedTo) === currentUserId;
             const canEdit =
               !task.isArchived &&
-              !['CANCELLED', 'REVIEWED'].includes(task.status) &&
+              !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status) &&
+              !(task.isRequest && task.requestStatus === 'PENDING') &&
               (isBoss || isSelfPersonal);
 
             return (
@@ -336,6 +368,11 @@ const TasksPage = () => {
                       <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
                         {displayTaskStatus(task)}
                       </span>
+                      {isSelfPersonal ? (
+                        <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600">
+                          Personal
+                        </span>
+                      ) : null}
                       {task.revisedDueStatus === 'PENDING' && (
                         <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
                           Revised due pending

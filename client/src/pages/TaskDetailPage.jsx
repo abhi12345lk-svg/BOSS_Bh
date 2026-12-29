@@ -72,7 +72,7 @@ const TaskDetailPage = () => {
     !['CANCELLED', 'REVIEWED'].includes(task.status) &&
     (isBoss || isSelfPersonal);
   const openStatusPrompt = (_targetTask, status) => {
-    if (isBoss && isSelfPersonal && status !== 'DELAYED') {
+    if ((isSelfPersonal || isBoss) && status !== 'DELAYED') {
       patchStatus({ status });
       return;
     }
