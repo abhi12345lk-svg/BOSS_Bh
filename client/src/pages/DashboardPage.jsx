@@ -378,7 +378,7 @@ export default function DashboardPage() {
     loadDashboard({ silent: true });
   });
 
-  const handleRemindEod = async (emp) => {
+  const handleRemindDailyReport = async (emp) => {
     const empId = userIdOf(emp);
     if (!empId) return;
     setRemindingId(empId);
@@ -655,7 +655,7 @@ export default function DashboardPage() {
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
                     <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                      Employees &amp; Daily Summaries
+                      Employees &amp; Daily Reports
                     </h2>
                     {employeeDailyRows.length > 0 ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
@@ -681,7 +681,7 @@ export default function DashboardPage() {
                     No Employees added yet.
                   </p>
                   <p className="mt-1 text-xs text-slate-400">
-                    Add your Employees to assign tasks and track their daily work summaries.
+                    Add your Employees to assign tasks and track their daily reports.
                   </p>
                   <Link
                     to="/employees?add=1"
@@ -761,13 +761,13 @@ export default function DashboardPage() {
                                     onClick={() => setSelectedReportRow(row)}
                                     className="rounded-lg bg-blue-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-blue-700"
                                   >
-                                    Review Log
+                                    Review Report
                                   </button>
                                 ) : (
                                   <button
                                     type="button"
                                     disabled={remindingId === empId || alreadyReminded}
-                                    onClick={() => handleRemindEod(row.user)}
+                                    onClick={() => handleRemindDailyReport(row.user)}
                                     title={
                                       alreadyReminded
                                         ? 'Reminder already sent today'
@@ -911,7 +911,7 @@ export default function DashboardPage() {
                             {task.title}
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            {isSelf ? 'My task' : `From ${task.assignedBy?.name || 'Admin'}`} · Due{' '}
+                            {isSelf ? 'My personal' : `From ${task.assignedBy?.name || 'Admin'}`} · Due{' '}
                             {task.dueAt ? formatISTDateTime(task.dueAt) : 'No deadline'}
                           </p>
                         </div>
@@ -1150,7 +1150,7 @@ export default function DashboardPage() {
                 <div className="flex items-center gap-2">
                   <FileText className="h-4 w-4 text-blue-600" />
                   <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
-                    {selectedReportRow.user?.name} — Daily Work Summary
+                    {selectedReportRow.user?.name} — Daily Report
                   </h3>
                 </div>
                 <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">

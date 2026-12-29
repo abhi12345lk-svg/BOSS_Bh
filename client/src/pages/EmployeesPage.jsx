@@ -245,7 +245,7 @@ const EmployeesPage = () => {
     executeToggle(item);
   };
 
-  const handleRemindEod = async (item) => {
+  const handleRemindDailyReport = async (item) => {
     setRemindingId(item.id);
     try {
       const { data } = await api.post(`/reports/remind/${item.id}`);
@@ -507,7 +507,7 @@ const EmployeesPage = () => {
                               <button
                                 type="button"
                                 disabled={remindingId === item.id}
-                                onClick={() => handleRemindEod(item)}
+                                onClick={() => handleRemindDailyReport(item)}
                                 className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[11px] font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                               >
                                 <Bell size={11} />
@@ -646,7 +646,7 @@ const EmployeesPage = () => {
                           <button
                             type="button"
                             disabled={remindingId === item.id}
-                            onClick={() => handleRemindEod(item)}
+                            onClick={() => handleRemindDailyReport(item)}
                             className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2 py-0.5 text-[11px] font-medium text-slate-700 dark:border-slate-700 dark:text-slate-200"
                           >
                             <Bell size={11} /> Remind
@@ -898,7 +898,7 @@ const EmployeesPage = () => {
                   This permanently removes their account along with their tasks (
                   {deleteTarget.activeTasks ?? 0} active, {deleteTarget.completedTasks ?? 0} done),
                   schedule items ({deleteTarget.upcomingEventsCount ?? 0} upcoming), reminders, and
-                  daily summaries.
+                  daily reports.
                 </p>
               </div>
             </div>

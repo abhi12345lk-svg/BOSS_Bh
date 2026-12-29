@@ -49,7 +49,7 @@ const DashboardDailySummary = ({ onSaved }) => {
       try {
         await loadToday();
       } catch (error) {
-        toast.error(error.response?.data?.message || 'Unable to load daily summary');
+        toast.error(error.response?.data?.message || 'Unable to load daily report');
       } finally {
         setLoading(false);
       }
@@ -70,20 +70,20 @@ const DashboardDailySummary = ({ onSaved }) => {
     event.preventDefault();
     const hasContent = Object.values(form).some((value) => String(value || '').trim().length > 0);
     if (!hasContent) {
-      toast.error('Fill in at least one section before submitting today’s summary');
+      toast.error('Fill in at least one section before submitting today’s daily report');
       return;
     }
 
     setSaving(true);
     try {
       await api.post('/reports', { reportDate: todayKey, ...form });
-      toast.success(report ? 'Summary updated' : 'Summary submitted');
+      toast.success(report ? 'Daily report updated' : 'Daily report submitted');
       dirtyRef.current = false;
       await loadToday();
       emitSync();
       onSaved?.();
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to save summary');
+      toast.error(error.response?.data?.message || 'Unable to save daily report');
     } finally {
       setSaving(false);
     }
@@ -92,7 +92,7 @@ const DashboardDailySummary = ({ onSaved }) => {
   if (loading) {
     return (
       <div className="page-card flex h-full items-center justify-center p-5">
-        <p className="text-sm text-slate-500 dark:text-slate-400">Loading daily summary…</p>
+        <p className="text-sm text-slate-500 dark:text-slate-400">Loading daily report…</p>
       </div>
     );
   }
@@ -104,7 +104,7 @@ const DashboardDailySummary = ({ onSaved }) => {
     <form className="page-card flex h-full flex-col justify-between space-y-3 p-5" onSubmit={handleSubmit}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Today’s work summary</h2>
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Today’s daily report</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             IST {todayKey} · updates Admin&apos;s Daily report status live
           </p>
@@ -147,7 +147,7 @@ const DashboardDailySummary = ({ onSaved }) => {
       ) : null}
 
       <button type="submit" disabled={saving} className="ins-btn-primary ins-touch-btn w-full text-xs disabled:opacity-60">
-        {saving ? 'Saving…' : hasReport ? 'Update summary' : 'Submit summary'}
+        {saving ? 'Saving…' : hasReport ? 'Update daily report' : 'Submit daily report'}
       </button>
 
       {comments.length > 0 ? (

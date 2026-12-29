@@ -155,8 +155,8 @@ const sendDailyReportReminders = async (now) => {
     if (!report) {
       await createNotification({
         userId: user._id,
-        title: 'Daily summary reminder',
-        message: 'Please submit today’s work summary from your Dashboard.',
+        title: 'Daily report reminder',
+        message: 'Please submit today’s daily report from your Dashboard.',
         type: 'DAILY_REPORT_REMINDER',
         skipPrefCheck: true,
       });

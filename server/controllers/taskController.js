@@ -158,11 +158,7 @@ const listTasks = async (req, res) => {
     }
 
     if (req.user.role !== 'BOSS') {
-      filter.$or = [
-        { assignedTo: req.user._id },
-        { assignedBy: req.user._id, assignedTo: req.user._id },
-        { assignedBy: req.user._id, isRequest: true },
-      ];
+      filter.assignedTo = req.user._id;
     }
 
     if (status) {
@@ -198,8 +194,8 @@ const listTasks = async (req, res) => {
       return res.status(403).json({ message: 'You do not have access to this task view' });
     }
 
-    if (normalizedView === 'sent_requests' || normalizedView === 'requests') {
-      filter._id = null;
+    if (normalizedView === 'requests' || normalizedView === 'sent_requests') {
+      return res.status(400).json({ message: 'Task request workflow is disabled' });
     }
 
     if (normalizedView === 'my') {
@@ -220,11 +216,6 @@ const listTasks = async (req, res) => {
       filter.dueAt = { $lt: now };
       filter.status = filter.status || { $nin: COMPLETED_STATUSES };
       filter.$and = [...(filter.$and || []), excludePendingRequests];
-    }
-
-    if (normalizedView === 'requests') {
-      filter.isRequest = true;
-      filter.requestStatus = 'PENDING';
     }
 
     if (normalizedView === 'upcoming') {
@@ -323,8 +314,6 @@ const listTasks = async (req, res) => {
       overdue: 0,
       awaiting_approval: 0,
       completed: 0,
-      requests: 0,
-      sent_requests: 0,
     };
 
     for (const item of scopeTasks) {
@@ -334,8 +323,6 @@ const listTasks = async (req, res) => {
       const isSelfOwned = idsEqual(item.assignedBy, item.assignedTo);
 
       if (isPendingReq) {
-        if (req.user.role === 'BOSS') counts.requests += 1;
-        if (isByMe && req.user.role !== 'BOSS') counts.sent_requests += 1;
         continue;
       }
 
@@ -1003,73 +990,6 @@ const handleRevisedDue = async (req, res) => {
   }
 };
 
-const handleRequestAction = async (req, res) => {
-  try {
-    if (req.user.role !== 'BOSS') {
-      return res.status(403).json({ message: 'Only the Admin can action task requests' });
-    }
-
-    const task = await Task.findById(req.params.id);
-
-    if (!task) {
-      return res.status(404).json({ message: 'Task not found' });
-    }
-
-    if (!task.isRequest || task.requestStatus !== 'PENDING') {
-      return res.status(400).json({ message: 'This task is not a pending request' });
-    }
-
-    if (!idsEqual(task.assignedTo, req.user._id)) {
-      return res.status(403).json({ message: 'Only the Admin assignee can accept or reject this request' });
-    }
-
-    const action = String(req.body.action || '').toUpperCase();
-    const businessHeadId = task.assignedBy;
-
-    if (action === 'ACCEPT') {
-      task.requestStatus = 'ACCEPTED';
-      task.isRequest = false;
-      task.status = 'PENDING';
-    } else if (action === 'REJECT') {
-      task.requestStatus = 'REJECTED';
-      task.isRequest = false;
-      task.status = 'CANCELLED';
-      task.isArchived = true;
-    } else {
-      return res.status(400).json({ message: 'Action must be ACCEPT or REJECT' });
-    }
-
-    await task.save();
-
-    if (action === 'REJECT') {
-      await deleteTaskReminders(task._id);
-    }
-
-    await logActivity({
-      userId: req.user._id,
-      action: action === 'ACCEPT' ? 'TASK_REQUEST_ACCEPTED' : 'TASK_REQUEST_REJECTED',
-      entityType: 'Task',
-      entityId: task._id,
-    });
-
-    await createNotification({
-      userId: businessHeadId,
-      title: action === 'ACCEPT' ? 'Task request accepted' : 'Task request rejected',
-      message:
-        action === 'ACCEPT'
-          ? `Admin accepted your request: ${task.title}`
-          : `Admin rejected your request: ${task.title}`,
-      type: 'TASK_REQUEST',
-    });
-
-    const populated = await loadTask(task._id);
-    return res.json({ task: serializeTask(populated) });
-  } catch (error) {
-    console.error(error);
-    return res.status(500).json({ message: 'Unable to update task request' });
-  }
-};
-
 const cancelTask = async (req, res) => {
   try {
     const task = await Task.findById(req.params.id);
@@ -1353,7 +1273,6 @@ module.exports = {
   updateTask,
   updateTaskStatus,
   handleRevisedDue,
-  handleRequestAction,
   cancelTask,
   deleteTask,
   addAttachments,

@@ -46,7 +46,7 @@ const notificationCategory = (type = '') => {
 
 const notificationCategoryLabel = (type = '') =>
   ({
-    daily: 'Daily summary',
+    daily: 'Daily report',
     schedule: 'Schedule',
     reminder: 'Reminder',
     task: 'Task',
@@ -559,7 +559,7 @@ const RemindersPage = () => {
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
             {isBoss
               ? 'Live alerts from Employees & tasks, plus custom reminders across your team (IST).'
-              : 'Live alerts for your tasks, schedule, and daily summary, plus custom reminders (IST).'}
+              : 'Live alerts for your tasks, schedule, and daily report, plus custom reminders (IST).'}
           </p>
         </div>
 
@@ -652,7 +652,7 @@ const RemindersPage = () => {
               ['task', 'Tasks'],
               ['schedule', 'Schedule'],
               ['reminder', 'Reminders'],
-              ['daily', 'Daily summary'],
+              ['daily', 'Daily report'],
             ].map(([id, label]) => (
               <button
                 key={id}

@@ -71,6 +71,8 @@ const TasksPage = () => {
   const [savingRemark, setSavingRemark] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
 
   const tabs = isBoss ? adminTabs : employeeTabs;
   const defaultTab = isBoss ? 'all' : 'my';
@@ -210,14 +212,22 @@ const TasksPage = () => {
     }
   };
 
-  const handleCancel = async (task) => {
-    if (!window.confirm(`Cancel "${task.title}"?`)) return;
+  const handleCancel = (task) => {
+    setCancelTarget(task);
+  };
+
+  const handleCancelConfirm = async () => {
+    if (!cancelTarget) return;
+    setCancelling(true);
     try {
-      await api.patch(`/tasks/${task._id}/cancel`);
+      await api.patch(`/tasks/${cancelTarget._id}/cancel`);
       toast.success('Task cancelled');
+      setCancelTarget(null);
       await refresh();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to cancel task');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -952,6 +962,49 @@ const TasksPage = () => {
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {cancelTarget ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Cancel task"
+          onClick={() => !cancelling && setCancelTarget(null)}
+        >
+          <div
+            className="ins-modal-panel max-w-md bg-white dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              Cancel this task?
+            </h2>
+            <p className="mt-1 truncate text-xs font-medium text-slate-700 dark:text-slate-300">
+              {cancelTarget.title}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              This archives the task and removes any unsent reminders attached to it.
+            </p>
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={() => setCancelTarget(null)}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
+              >
+                Keep task
+              </button>
+              <button
+                type="button"
+                disabled={cancelling}
+                onClick={handleCancelConfirm}
+                className="rounded-lg bg-amber-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-amber-700 disabled:opacity-60"
+              >
+                {cancelling ? 'Cancelling…' : 'Cancel task'}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

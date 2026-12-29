@@ -15,7 +15,6 @@ export const statusLabel = (status) =>
   }[status] || status);
 
 export const displayTaskStatus = (task) => {
-  if (task?.isRequest && task?.requestStatus === 'PENDING') return 'Pending request';
   if (task?.isUpcoming && task?.status === 'PENDING') return 'Upcoming';
   if (task?.isOverdue && !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status)) return 'Overdue';
   return statusLabel(task?.status);
@@ -54,16 +53,13 @@ export const displayStatusClass = (task) => {
 export const activityLabel = (action) =>
   ({
     TASK_CREATED: 'Task created',
-    TASK_REQUEST_CREATED: 'Task request created',
     TASK_UPDATED: 'Task updated',
     TASK_STATUS_IN_PROGRESS: 'Marked in progress',
     TASK_STATUS_COMPLETED: 'Marked completed',
     TASK_STATUS_REVIEWED: 'Approved by Admin',
-    TASK_REQUEST_ACCEPTED: 'Request accepted',
-    TASK_REQUEST_REJECTED: 'Request rejected',
     TASK_CANCELLED: 'Task cancelled',
     TASK_ATTACHMENT_UPLOADED: 'Attachment uploaded',
-    TASK_COMMENT_ADDED: 'Comment added',
+    TASK_COMMENT_ADDED: 'Remark added',
     TASK_COMPLETION_NOTES_UPDATED: 'Completion notes updated',
     TASK_STATUS_DELAYED: 'Marked delayed',
     TASK_SENT_BACK: 'Sent back for more work',

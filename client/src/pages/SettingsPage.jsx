@@ -321,12 +321,12 @@ const SettingsPage = () => {
     isBoss
       ? [
           'dailyReportReminder',
-          'Employee daily summary alerts',
+          'Employee daily report alerts',
           'Notify when an Employee submits today’s daily report or comments on it',
         ]
       : [
           'dailyReportReminder',
-          'Daily summary reminder',
+          'Daily report reminder',
           'Remind me at 5:00 PM IST if today’s daily report is still pending',
         ],
   ];

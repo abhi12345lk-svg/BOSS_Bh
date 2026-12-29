@@ -34,6 +34,8 @@ const TaskDetailPage = () => {
   const [statusModal, setStatusModal] = useState({ open: false, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
+  const [confirmAction, setConfirmAction] = useState(null);
+  const [confirming, setConfirming] = useState(false);
 
   const applyDetail = (data) => {
     setTask(data.task);
@@ -119,27 +121,37 @@ const TaskDetailPage = () => {
     }
   };
 
-  const handleCancel = async () => {
-    if (!window.confirm(`Cancel "${task.title}"?`)) return;
-    try {
-      await api.patch(`/tasks/${id}/cancel`);
-      await loadTask({ silent: true });
-      emitSync();
-      toast.success('Task cancelled');
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to cancel task');
-    }
+  const handleCancel = () => {
+    setConfirmAction('cancel');
   };
 
-  const handleDeleteTask = async () => {
-    if (!window.confirm(`Delete "${task.title}" permanently?`)) return;
+  const handleDeleteTask = () => {
+    setConfirmAction('delete');
+  };
+
+  const executeConfirmAction = async () => {
+    if (!confirmAction) return;
+    setConfirming(true);
     try {
-      await api.delete(`/tasks/${id}`);
-      emitSync();
-      toast.success('Task deleted');
-      navigate('/tasks', { replace: true });
+      if (confirmAction === 'cancel') {
+        await api.patch(`/tasks/${id}/cancel`);
+        await loadTask({ silent: true });
+        emitSync();
+        toast.success('Task cancelled');
+        setConfirmAction(null);
+      } else if (confirmAction === 'delete') {
+        await api.delete(`/tasks/${id}`);
+        emitSync();
+        toast.success('Task deleted');
+        navigate('/tasks', { replace: true });
+      }
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to delete task');
+      toast.error(
+        error.response?.data?.message ||
+          (confirmAction === 'cancel' ? 'Unable to cancel task' : 'Unable to delete task')
+      );
+    } finally {
+      setConfirming(false);
     }
   };
 
@@ -524,6 +536,58 @@ const TaskDetailPage = () => {
           loadTask({ silent: true });
         }}
       />
+
+      {confirmAction ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          onClick={() => !confirming && setConfirmAction(null)}
+        >
+          <div
+            className="ins-modal-panel max-w-md bg-white dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+              {confirmAction === 'delete' ? 'Delete task permanently?' : 'Cancel this task?'}
+            </h2>
+            <p className="mt-1 truncate text-xs font-medium text-slate-700 dark:text-slate-300">
+              {task.title}
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+              {confirmAction === 'delete'
+                ? 'This removes the task, its remarks/comments, and linked reminders from both Admin and Employee panels.'
+                : 'This archives the task and removes any unsent reminders attached to it.'}
+            </p>
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={() => setConfirmAction(null)}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
+              >
+                Keep task
+              </button>
+              <button
+                type="button"
+                disabled={confirming}
+                onClick={executeConfirmAction}
+                className={`rounded-lg px-3.5 py-2 text-xs font-semibold text-white disabled:opacity-60 ${
+                  confirmAction === 'delete'
+                    ? 'bg-rose-600 hover:bg-rose-700'
+                    : 'bg-amber-600 hover:bg-amber-700'
+                }`}
+              >
+                {confirming
+                  ? 'Processing…'
+                  : confirmAction === 'delete'
+                    ? 'Delete task'
+                    : 'Cancel task'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };
