@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { BellPlus, CalendarPlus, Download, Paperclip, Pencil } from 'lucide-react';
+import { BellPlus, CalendarPlus, Download, Paperclip, Pencil, Trash2 } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
@@ -128,6 +128,18 @@ const TaskDetailPage = () => {
       toast.success('Task cancelled');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to cancel task');
+    }
+  };
+
+  const handleDeleteTask = async () => {
+    if (!window.confirm(`Delete "${task.title}" permanently?`)) return;
+    try {
+      await api.delete(`/tasks/${id}`);
+      emitSync();
+      toast.success('Task deleted');
+      navigate('/tasks', { replace: true });
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to delete task');
     }
   };
 
@@ -337,6 +349,17 @@ const TaskDetailPage = () => {
                 onStatusPrompt={openStatusPrompt}
                 onCancel={handleCancel}
               />
+
+              {isBoss ? (
+                <button
+                  type="button"
+                  onClick={handleDeleteTask}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-semibold text-rose-700 hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300"
+                >
+                  <Trash2 size={13} />
+                  Delete task
+                </button>
+              ) : null}
 
               {isBoss && task.status === 'COMPLETED' && !isSelfPersonal && (
                 <div className="space-y-3 border-t border-slate-100 pt-4">

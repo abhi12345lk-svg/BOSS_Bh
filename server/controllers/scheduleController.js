@@ -204,9 +204,6 @@ const listSchedule = async (req, res) => {
       }
     } else if (req.user.role !== 'BOSS') {
       taskFilter.assignedTo = req.user._id;
-    } else {
-      // On Admin's own day view, show tasks assigned to Admin OR tasks due/starting on that date across team
-      taskFilter.$or = [{ assignedTo: req.user._id }, { assignedBy: req.user._id }];
     }
 
     const now = new Date();

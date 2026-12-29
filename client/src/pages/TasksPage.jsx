@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Pencil, X } from 'lucide-react';
+import { AlertTriangle, BellPlus, CalendarPlus, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
@@ -44,6 +44,7 @@ const TasksPage = () => {
   const [tabCounts, setTabCounts] = useState({});
   const [bhUsers, setBhUsers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
   const [search, setSearch] = useState(() => searchParams.get('search') || '');
@@ -52,6 +53,8 @@ const TasksPage = () => {
   );
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const tabs = isBoss ? adminTabs : employeeTabs;
   const defaultTab = isBoss ? 'all' : 'my';
@@ -122,6 +125,8 @@ const TasksPage = () => {
 
   const loadTasks = async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
+    else setRefreshing(true);
+
     try {
       const { data } = await api.get('/tasks', { params: query });
       setTasks(data.tasks || []);
@@ -132,6 +137,7 @@ const TasksPage = () => {
       }
     } finally {
       if (!silent) setLoading(false);
+      setRefreshing(false);
     }
   };
 
@@ -199,6 +205,22 @@ const TasksPage = () => {
     }
   };
 
+  const handleDeleteConfirm = async () => {
+    if (!deleteTarget) return;
+    setDeleting(true);
+    try {
+      await api.delete(`/tasks/${deleteTarget._id}`);
+      setTasks((current) => current.filter((item) => item._id !== deleteTarget._id));
+      setDeleteTarget(null);
+      toast.success('Task deleted');
+      await refresh();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to delete task');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   const hasFilters =
     activeTab !== defaultTab ||
     Boolean(priorityFilter) ||
@@ -216,20 +238,33 @@ const TasksPage = () => {
           </h1>
           <p className="mt-1 text-sm text-slate-500 dark:text-slate-400">
             {isBoss
-              ? 'Assign tasks to Employees, monitor Employee-created work, review remarks, and approve completions.'
-              : 'Track assigned tasks, create your own tasks synced with Admin, and update status.'}
+              ? 'Assign work to Employees, track Employee-created tasks, review remarks, and approve completions.'
+              : 'Track assigned tasks, create tasks synced live with Admin, and update progress.'}
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setEditingTask(null);
-            setModalOpen(true);
-          }}
-          className="ins-touch-btn w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
-        >
-          {isBoss ? 'New task / assignment' : 'New task'}
-        </button>
+
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={() => loadTasks({ silent: true })}
+            title="Refresh tasks"
+            aria-label="Refresh tasks"
+            className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+          >
+            <RefreshCw size={16} className={refreshing ? 'animate-spin' : ''} />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setEditingTask(null);
+              setModalOpen(true);
+            }}
+            className="ins-touch-btn inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:flex-initial"
+          >
+            <Plus size={16} />
+            {isBoss ? 'New task / assignment' : 'New task'}
+          </button>
+        </div>
       </div>
 
       <div className="ins-tab-wrap">
@@ -240,15 +275,15 @@ const TasksPage = () => {
               key={`${tab.id}-desktop`}
               type="button"
               onClick={() => updateParams(tab.id, priorityFilter)}
-              className={`rounded-md border px-3 py-1.5 text-sm transition ${
+              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
                 activeTab === tab.id
-                  ? 'border-slate-900 bg-slate-900 text-white'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50'
+                  ? 'border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600'
+                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
               }`}
             >
               {tab.label}
               {typeof count === 'number' ? (
-                <span className={`ml-1.5 text-xs ${activeTab === tab.id ? 'text-slate-300' : 'text-slate-400'}`}>
+                <span className={`ml-1 text-[11px] ${activeTab === tab.id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'}`}>
                   ({count})
                 </span>
               ) : null}
@@ -287,7 +322,7 @@ const TasksPage = () => {
               type="button"
               onClick={() => setSearch('')}
               aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700"
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
             >
               <X size={16} />
             </button>
@@ -330,7 +365,7 @@ const TasksPage = () => {
               setDebouncedSearch('');
               updateParams(defaultTab, '', '');
             }}
-            className="rounded-md border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50"
+            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
           >
             Clear filters
           </button>
@@ -339,14 +374,20 @@ const TasksPage = () => {
 
       <div className="space-y-3">
         {!loading && (
-          <p className="text-xs text-slate-500">
-            Showing <span className="font-medium text-slate-700">{tasks.length}</span>{' '}
-            {tasks.length === 1 ? 'task' : 'tasks'}
-          </p>
+          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
+            <p>
+              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{tasks.length}</span>{' '}
+              {tasks.length === 1 ? 'task' : 'tasks'}
+            </p>
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              Live synced
+            </span>
+          </div>
         )}
-        {loading && <p className="text-sm text-slate-500">Loading tasks…</p>}
+        {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading tasks…</p>}
         {!loading && tasks.length === 0 && (
-          <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
+          <div className="page-card p-6 text-sm text-slate-500 dark:text-slate-400">
             No tasks match the current filter.
           </div>
         )}
@@ -357,10 +398,9 @@ const TasksPage = () => {
             const isSelfPersonal = assignedById === currentUserId && assignedToId === currentUserId;
             const isEmployeeSelfTask =
               isBoss && assignedById === assignedToId && assignedToId !== currentUserId;
-            const canEdit =
-              !task.isArchived &&
-              !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status) &&
-              (isBoss || isSelfPersonal);
+            const isFinished = ['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status);
+            const canEdit = !task.isArchived && !isFinished && (isBoss || isSelfPersonal);
+            const canLinkTools = !task.isArchived && !isFinished;
 
             return (
               <article key={task._id} className="page-card p-4">
@@ -399,6 +439,7 @@ const TasksPage = () => {
                       {task.dueAt ? ` · Due ${formatISTDateTime(task.dueAt)}` : ''}
                     </p>
                   </div>
+
                   <div className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 lg:w-auto lg:justify-end lg:border-0 lg:pt-0">
                     <TaskActions
                       task={task}
@@ -409,6 +450,26 @@ const TasksPage = () => {
                       compact
                       mobileGrid
                     />
+                    {canLinkTools ? (
+                      <>
+                        <Link
+                          to={`/schedule?taskId=${task._id}`}
+                          title="Add to Schedule"
+                          aria-label="Add to Schedule"
+                          className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                        >
+                          <CalendarPlus size={14} />
+                        </Link>
+                        <Link
+                          to={`/reminders?tab=reminders&taskId=${task._id}`}
+                          title="Set Reminder"
+                          aria-label="Set Reminder"
+                          className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                        >
+                          <BellPlus size={14} />
+                        </Link>
+                      </>
+                    ) : null}
                     {canEdit ? (
                       <button
                         type="button"
@@ -416,7 +477,7 @@ const TasksPage = () => {
                           setEditingTask(task);
                           setModalOpen(true);
                         }}
-                        className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                       >
                         <Pencil size={12} />
                         Edit
@@ -424,10 +485,21 @@ const TasksPage = () => {
                     ) : null}
                     <Link
                       to={`/tasks/${task._id}`}
-                      className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                      className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                     >
                       Details
                     </Link>
+                    {isBoss ? (
+                      <button
+                        type="button"
+                        onClick={() => setDeleteTarget(task)}
+                        title="Delete task"
+                        aria-label="Delete task"
+                        className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    ) : null}
                   </div>
                 </div>
               </article>
@@ -447,11 +519,60 @@ const TasksPage = () => {
       />
       <StatusUpdateModal
         open={statusModal.open}
-        status={statusModal.status}
+        task={statusModal.task}
+        targetStatus={statusModal.status}
         submitting={statusSubmitting}
         onClose={() => setStatusModal({ open: false, task: null, status: '' })}
         onSubmit={(payload) => submitStatusUpdate(statusModal.task, payload)}
       />
+
+      {deleteTarget ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 backdrop-blur-[2px]"
+          onClick={() => !deleting && setDeleteTarget(null)}
+        >
+          <div
+            className="ins-modal-panel max-w-md bg-white dark:bg-slate-900"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start gap-3">
+              <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950/60 dark:text-rose-400">
+                <AlertTriangle size={20} />
+              </span>
+              <div className="min-w-0 flex-1">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Delete task permanently?
+                </h2>
+                <p className="mt-1 truncate text-xs font-medium text-slate-700 dark:text-slate-300">
+                  {deleteTarget.title}
+                </p>
+                <p className="mt-2 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+                  This removes the task, its remarks/comments, and linked reminders from both Admin and Employee panels.
+                </p>
+              </div>
+            </div>
+            <div className="mt-5 flex justify-end gap-2 border-t border-slate-100 pt-4 dark:border-slate-800">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 disabled:opacity-50 dark:border-slate-700 dark:text-slate-300"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={handleDeleteConfirm}
+                className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3.5 py-2 text-xs font-semibold text-white hover:bg-rose-700 disabled:opacity-60"
+              >
+                <Trash2 size={13} />
+                {deleting ? 'Deleting…' : 'Delete task'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };

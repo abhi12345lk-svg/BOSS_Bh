@@ -1162,6 +1162,40 @@ const updateCompletionNotes = async (req, res) => {
   }
 };
 
+const deleteTask = async (req, res) => {
+  try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can delete tasks' });
+    }
+
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found' });
+    }
+
+    await Promise.all([
+      TaskComment.deleteMany({ taskId: task._id }),
+      deleteTaskReminders(task._id),
+      ActivityLog.deleteMany({ entityType: 'Task', entityId: task._id }),
+      Task.deleteOne({ _id: task._id }),
+    ]);
+
+    if (!idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Task removed',
+        message: `${req.user.name} removed task: ${task.title}`,
+        type: 'TASK_DELETED',
+      });
+    }
+
+    return res.json({ message: 'Task deleted', deletedId: String(task._id) });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to delete task' });
+  }
+};
+
 module.exports = {
   listTasks,
   getTask,
@@ -1171,6 +1205,7 @@ module.exports = {
   handleRevisedDue,
   handleRequestAction,
   cancelTask,
+  deleteTask,
   addAttachments,
   addComment,
   updateCompletionNotes,
