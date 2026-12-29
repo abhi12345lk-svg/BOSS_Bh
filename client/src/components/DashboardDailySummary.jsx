@@ -105,7 +105,7 @@ const DashboardDailySummary = ({ onSaved }) => {
         <div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Today’s work summary</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            IST {todayKey} · shared with Admin
+            IST {todayKey} · updates Admin&apos;s EOD Summary status live
           </p>
         </div>
         <span
@@ -115,7 +115,7 @@ const DashboardDailySummary = ({ onSaved }) => {
               : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
           }`}
         >
-          {hasReport ? 'Submitted' : 'Pending'}
+          {hasReport ? 'Submitted' : 'Not submitted'}
         </span>
       </div>
 

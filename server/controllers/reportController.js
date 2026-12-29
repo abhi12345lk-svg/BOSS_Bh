@@ -214,8 +214,52 @@ const addBossComment = async (req, res) => {
   }
 };
 
+const remindDailyReport = async (req, res) => {
+  try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can send EOD summary reminders' });
+    }
+
+    const employee = await User.findOne({
+      _id: req.params.employeeId,
+      role: 'BUSINESS_HEAD',
+      isActive: true,
+    }).select('_id name email');
+
+    if (!employee) {
+      return res.status(404).json({ message: 'Active Employee not found' });
+    }
+
+    const todayKey = getIstDateKey();
+    const existing = await DailyReport.findOne({ userId: employee._id, reportDate: todayKey }).select('_id');
+    if (existing) {
+      return res.status(400).json({ message: `${employee.name} has already submitted today's summary` });
+    }
+
+    await createNotification({
+      userId: employee._id,
+      title: 'Daily EOD summary reminder',
+      message: `${req.user.name} requested today's (${todayKey} IST) work summary from you.`,
+      type: 'DAILY_REPORT_REMINDER',
+    });
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'REPORT_REMINDER_SENT',
+      entityType: 'User',
+      entityId: employee._id,
+    });
+
+    return res.status(201).json({ message: `EOD reminder sent to ${employee.name}` });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to send EOD summary reminder' });
+  }
+};
+
 module.exports = {
   upsertTodayReport,
   listReports,
   addBossComment,
+  remindDailyReport,
 };

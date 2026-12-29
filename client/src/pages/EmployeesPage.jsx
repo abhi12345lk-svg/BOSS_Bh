@@ -288,7 +288,7 @@ const EmployeesPage = () => {
                             : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                         }`}
                       >
-                        {item.todaySummarySubmitted ? 'Submitted' : 'Pending'}
+                        {item.todaySummarySubmitted ? 'Submitted' : 'Not submitted'}
                       </span>
                     </td>
                     <td className="py-3 text-right">

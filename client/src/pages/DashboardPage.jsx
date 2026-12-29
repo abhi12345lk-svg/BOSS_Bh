@@ -334,6 +334,8 @@ export default function DashboardPage() {
   const [selectedReportRow, setSelectedReportRow] = useState(null);
   const [feedbackDraft, setFeedbackDraft] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
+  const [remindingId, setRemindingId] = useState(null);
+  const [remindedIds, setRemindedIds] = useState({});
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -363,6 +365,22 @@ export default function DashboardPage() {
   useLiveSync(() => {
     loadDashboard({ silent: true });
   });
+
+  const handleRemindEod = async (emp) => {
+    const empId = userIdOf(emp);
+    if (!empId) return;
+    setRemindingId(empId);
+    try {
+      const res = await api.post(`/reports/remind/${empId}`);
+      setRemindedIds((prev) => ({ ...prev, [empId]: true }));
+      toast.success(res.data?.message || `Reminder sent to ${emp.name}`);
+      emitSync();
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not send EOD reminder');
+    } finally {
+      setRemindingId(null);
+    }
+  };
 
   const handleSendFeedback = async (e) => {
     e.preventDefault();
@@ -600,7 +618,7 @@ export default function DashboardPage() {
             <p className="mt-3 text-[11px] font-medium text-slate-500 group-hover:text-emerald-600 dark:text-slate-400">
               {isBoss
                 ? `Daily logs today: ${submittedLogsCount}/${employeeDailyRows.length}`
-                : `Today EOD log: ${data?.todayReportStatus === 'submitted' ? 'Submitted' : 'Pending'}`}
+                : `Today EOD log: ${data?.todayReportStatus === 'submitted' ? 'Submitted' : 'Not submitted'}`}
             </p>
           </Link>
         </div>
@@ -645,20 +663,21 @@ export default function DashboardPage() {
                   </Link>
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full min-w-[500px] text-left text-xs">
-                    <thead>
+                <div className="max-h-[22rem] overflow-auto">
+                  <table className="w-full min-w-[540px] text-left text-xs">
+                    <thead className="sticky top-0 bg-white dark:bg-[#111827]">
                       <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                         <th className="pb-2.5 font-semibold">Employee</th>
                         <th className="pb-2.5 font-semibold">Active</th>
                         <th className="pb-2.5 font-semibold">Overdue</th>
-                        <th className="pb-2.5 font-semibold">Today&apos;s Log</th>
+                        <th className="pb-2.5 font-semibold">EOD Summary</th>
                         <th className="pb-2.5 text-right font-semibold">Action</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {employeeDailyRows.map((row) => {
                         const empId = userIdOf(row.user);
+                        const alreadyReminded = Boolean(remindedIds[empId]);
                         return (
                           <tr
                             key={empId}
@@ -692,7 +711,7 @@ export default function DashboardPage() {
                                     : 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300'
                                 }`}
                               >
-                                {row.submitted ? 'Submitted' : 'Pending'}
+                                {row.submitted ? 'Submitted' : 'Not submitted'}
                               </span>
                             </td>
                             <td className="py-3 text-right">
@@ -711,7 +730,18 @@ export default function DashboardPage() {
                                   >
                                     Review Log
                                   </button>
-                                ) : null}
+                                ) : (
+                                  <button
+                                    type="button"
+                                    disabled={remindingId === empId || alreadyReminded}
+                                    onClick={() => handleRemindEod(row.user)}
+                                    title="Send reminder to submit today's EOD summary"
+                                    className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
+                                  >
+                                    <Bell className="h-3 w-3" />
+                                    {remindingId === empId ? 'Sending…' : alreadyReminded ? 'Reminded' : 'Remind'}
+                                  </button>
+                                )}
                               </div>
                             </td>
                           </tr>
