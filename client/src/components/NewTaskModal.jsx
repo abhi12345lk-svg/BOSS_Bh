@@ -10,6 +10,7 @@ import { roleLabel, userIdOf } from '../utils/taskUi';
 const emptyForm = {
   title: '',
   description: '',
+  remark: '',
   assignedTo: '',
   assignedToIds: [],
   priority: 'MEDIUM',
@@ -50,6 +51,7 @@ const NewTaskModal = ({
           setForm({
             title: editTask.title || '',
             description: editTask.description || '',
+            remark: '',
             assignedTo: assigneeId,
             assignedToIds: assigneeId ? [assigneeId] : [],
             priority: editTask.priority || 'MEDIUM',
@@ -147,6 +149,7 @@ const NewTaskModal = ({
         await api.put(`/tasks/${editTask._id}`, {
           title: form.title,
           description: form.description,
+          remark: form.remark.trim(),
           priority: form.priority,
           startAt: startIso,
           dueAt: dueIso,
@@ -191,6 +194,7 @@ const NewTaskModal = ({
       await api.post('/tasks', {
         title: form.title,
         description: form.description,
+        remark: form.remark.trim(),
         assignedToIds: assignees,
         priority: form.priority,
         startAt: startIso,
@@ -285,6 +289,23 @@ const NewTaskModal = ({
               rows={2}
               className="ins-field min-h-[3.75rem] resize-y"
               placeholder="Task details or deliverables"
+            />
+          </label>
+
+          <label className="block">
+            <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+              Remark <span className="font-normal text-slate-400">(optional)</span>
+            </span>
+            <textarea
+              value={form.remark}
+              onChange={updateField('remark')}
+              rows={2}
+              className="ins-field min-h-[3.25rem] resize-y"
+              placeholder={
+                isEditing
+                  ? 'Add a new remark (saved to Remarks & comments history)'
+                  : 'Add an instruction, note, or remark (visible to Admin & Employee)'
+              }
             />
           </label>
 

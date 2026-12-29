@@ -80,6 +80,71 @@ const deleteTaskReminders = async (taskId) => {
   await Reminder.deleteMany({ taskId });
 };
 
+const attachLatestRemarks = async (tasks, now = new Date()) => {
+  if (!tasks.length) return [];
+  const taskIds = tasks.map((t) => t._id);
+  const latestByTask = await TaskComment.aggregate([
+    { $match: { taskId: { $in: taskIds } } },
+    { $sort: { createdAt: -1 } },
+    {
+      $group: {
+        _id: '$taskId',
+        count: { $sum: 1 },
+        comment: { $first: '$comment' },
+        remarkType: { $first: '$remarkType' },
+        createdAt: { $first: '$createdAt' },
+        userId: { $first: '$userId' },
+      },
+    },
+  ]);
+
+  const userIds = [...new Set(latestByTask.map((row) => String(row.userId)).filter(Boolean))];
+  const authors = userIds.length
+    ? await User.find({ _id: { $in: userIds } }).select('name role').lean()
+    : [];
+  const authorMap = new Map(authors.map((a) => [String(a._id), a]));
+  const remarkMap = new Map(latestByTask.map((row) => [String(row._id), row]));
+
+  return tasks.map((task) => {
+    const serialized = serializeTask(task, now);
+    const agg = remarkMap.get(String(task._id));
+    if (agg) {
+      const author = authorMap.get(String(agg.userId));
+      return {
+        ...serialized,
+        remarkCount: agg.count,
+        latestRemark: {
+          text: agg.comment,
+          remarkType: agg.remarkType || 'GENERAL',
+          createdAt: agg.createdAt,
+          byName: author?.name || '',
+          byRole: author?.role || '',
+        },
+      };
+    }
+
+    const fallbackText =
+      task.adminFeedback || task.completionNotes || task.latestProgressRemark || '';
+    return {
+      ...serialized,
+      remarkCount: fallbackText ? 1 : 0,
+      latestRemark: fallbackText
+        ? {
+            text: fallbackText,
+            remarkType: task.adminFeedback
+              ? 'ADMIN_FEEDBACK'
+              : task.completionNotes
+                ? 'COMPLETION'
+                : 'PROGRESS',
+            createdAt: task.updatedAt || task.createdAt,
+            byName: '',
+            byRole: '',
+          }
+        : null,
+    };
+  });
+};
+
 const listTasks = async (req, res) => {
   try {
     const now = new Date();
@@ -299,7 +364,7 @@ const listTasks = async (req, res) => {
     }
 
     return res.json({
-      tasks: finalTasks.map((task) => serializeTask(task, now)),
+      tasks: await attachLatestRemarks(finalTasks, now),
       counts,
     });
   } catch (error) {
@@ -385,6 +450,7 @@ const createTask = async (req, res) => {
     const {
       title,
       description,
+      remark,
       assignedTo,
       assignedToIds,
       priority,
@@ -439,6 +505,7 @@ const createTask = async (req, res) => {
     for (const plan of planResult.plans) {
       const { assignee, isRequest, requestStatus } = plan;
 
+      const cleanRemark = String(remark || '').trim();
       const task = await Task.create({
         title: String(title).trim(),
         description: description || '',
@@ -452,7 +519,21 @@ const createTask = async (req, res) => {
         requestStatus,
         startAt: parsedStartAt,
         dueAt: parsedDueAt,
+        ...(cleanRemark
+          ? req.user.role === 'BOSS'
+            ? { adminFeedback: cleanRemark }
+            : { latestProgressRemark: cleanRemark }
+          : {}),
       });
+
+      if (cleanRemark) {
+        await recordStatusRemark({
+          taskId: task._id,
+          userId: req.user._id,
+          text: cleanRemark,
+          remarkType: req.user.role === 'BOSS' ? 'ADMIN_FEEDBACK' : 'GENERAL',
+        });
+      }
 
       if (!isRequest) {
         await createTaskReminder({
@@ -535,7 +616,16 @@ const updateTask = async (req, res) => {
       });
     }
 
-    const { title, description, assignedTo, priority, startAt, dueAt, completionNotes } = req.body;
+    const {
+      title,
+      description,
+      remark,
+      assignedTo,
+      priority,
+      startAt,
+      dueAt,
+      completionNotes,
+    } = req.body;
     const prevDueMs = task.dueAt ? new Date(task.dueAt).getTime() : null;
     const prevPriority = task.priority;
     let reassigned = false;
@@ -601,6 +691,18 @@ const updateTask = async (req, res) => {
           });
         }
       }
+    }
+
+    const cleanRemark = String(remark || '').trim();
+    if (cleanRemark) {
+      if (isBoss) task.adminFeedback = cleanRemark;
+      else task.latestProgressRemark = cleanRemark;
+      await recordStatusRemark({
+        taskId: task._id,
+        userId: req.user._id,
+        text: cleanRemark,
+        remarkType: isBoss ? 'ADMIN_FEEDBACK' : 'GENERAL',
+      });
     }
 
     await task.save();
@@ -1118,16 +1220,25 @@ const addComment = async (req, res) => {
       return res.status(400).json({ message: 'Cancelled tasks cannot receive comments' });
     }
 
-    const commentText = String(req.body.comment || '').trim();
+    const commentText = String(req.body.comment ?? req.body.remark ?? '').trim();
     if (!commentText) {
-      return res.status(400).json({ message: 'Comment is required' });
+      return res.status(400).json({ message: 'Remark is required' });
     }
 
+    const isBoss = req.user.role === 'BOSS';
     await TaskComment.create({
       taskId: task._id,
       userId: req.user._id,
       comment: commentText,
+      remarkType: isBoss ? 'ADMIN_FEEDBACK' : 'GENERAL',
     });
+
+    if (isBoss) {
+      task.adminFeedback = commentText;
+    } else {
+      task.latestProgressRemark = commentText;
+    }
+    await task.save();
 
     await logActivity({
       userId: req.user._id,

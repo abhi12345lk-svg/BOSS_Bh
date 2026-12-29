@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BellPlus,
   CalendarPlus,
+  MessageSquarePlus,
   Pencil,
   Plus,
   RefreshCw,
@@ -65,6 +66,9 @@ const TasksPage = () => {
   );
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
+  const [remarkModal, setRemarkModal] = useState({ open: false, task: null });
+  const [remarkText, setRemarkText] = useState('');
+  const [savingRemark, setSavingRemark] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
@@ -230,6 +234,49 @@ const TasksPage = () => {
       toast.error(error.response?.data?.message || 'Unable to delete task');
     } finally {
       setDeleting(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!remarkModal.open && !deleteTarget) return undefined;
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key !== 'Escape') return;
+      if (remarkModal.open && !savingRemark) {
+        setRemarkModal({ open: false, task: null });
+        setRemarkText('');
+      } else if (deleteTarget && !deleting) {
+        setDeleteTarget(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [remarkModal.open, savingRemark, deleteTarget, deleting]);
+
+  const openRemarkModal = (task) => {
+    setRemarkModal({ open: true, task });
+    setRemarkText('');
+  };
+
+  const handleSaveRemark = async (event) => {
+    event.preventDefault();
+    const targetTask = remarkModal.task;
+    const clean = remarkText.trim();
+    if (!targetTask?._id || !clean) {
+      toast.error('Enter a remark first');
+      return;
+    }
+    setSavingRemark(true);
+    try {
+      await api.post(`/tasks/${targetTask._id}/comments`, { remark: clean, comment: clean });
+      toast.success('Remark saved');
+      setRemarkModal({ open: false, task: null });
+      setRemarkText('');
+      emitSync();
+      await refresh();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to save remark');
+    } finally {
+      setSavingRemark(false);
     }
   };
 
@@ -449,13 +496,14 @@ const TasksPage = () => {
           {/* Desktop Structured Table */}
           <section className="page-card hidden overflow-hidden lg:block">
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] text-left text-xs">
+              <table className="w-full min-w-[1060px] text-left text-xs">
                 <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
                   <tr>
                     <th className="px-4 py-3 font-semibold">Task</th>
                     <th className="px-4 py-3 font-semibold">{isBoss ? 'Assignee / Origin' : 'Owner / Source'}</th>
                     <th className="px-4 py-3 font-semibold">Priority</th>
                     <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Remark</th>
                     <th className="px-4 py-3 font-semibold">Schedule (IST)</th>
                     <th className="px-4 py-3 text-right font-semibold">Actions</th>
                   </tr>
@@ -533,6 +581,38 @@ const TasksPage = () => {
                           >
                             {displayTaskStatus(task)}
                           </span>
+                        </td>
+
+                        <td className="max-w-[230px] px-4 py-3.5 align-top">
+                          {task.latestRemark?.text ? (
+                            <div className="space-y-1">
+                              <p className="line-clamp-2 text-[11px] leading-snug text-slate-700 dark:text-slate-200">
+                                {task.latestRemark.text}
+                              </p>
+                              <div className="flex flex-wrap items-center gap-1.5 text-[10px] text-slate-400">
+                                {task.latestRemark.byName ? (
+                                  <span>{task.latestRemark.byName}</span>
+                                ) : null}
+                                {task.remarkCount > 1 ? (
+                                  <span className="rounded bg-slate-100 px-1 py-0.5 text-slate-500 dark:bg-slate-800 dark:text-slate-400">
+                                    {task.remarkCount} notes
+                                  </span>
+                                ) : null}
+                              </div>
+                            </div>
+                          ) : (
+                            <p className="text-[11px] text-slate-400">No remark yet</p>
+                          )}
+                          {!task.isArchived && task.status !== 'CANCELLED' ? (
+                            <button
+                              type="button"
+                              onClick={() => openRemarkModal(task)}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            >
+                              <MessageSquarePlus size={11} />
+                              Add remark
+                            </button>
+                          ) : null}
                         </td>
 
                         <td className="whitespace-nowrap px-4 py-3.5 align-top text-[11px] text-slate-600 dark:text-slate-300">
@@ -678,6 +758,30 @@ const TasksPage = () => {
                       </span>
                     </div>
                   </div>
+                  <div className="mt-2 rounded-lg border border-slate-100 bg-slate-50/50 p-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-900/40">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="font-semibold text-slate-600 dark:text-slate-300">Remark:</span>{' '}
+                        {task.latestRemark?.text ? (
+                          <span className="text-slate-700 dark:text-slate-200">
+                            {task.latestRemark.text}
+                          </span>
+                        ) : (
+                          <span className="text-slate-400">No remark yet</span>
+                        )}
+                      </div>
+                      {!task.isArchived && task.status !== 'CANCELLED' ? (
+                        <button
+                          type="button"
+                          onClick={() => openRemarkModal(task)}
+                          className="shrink-0 inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
+                        >
+                          <MessageSquarePlus size={11} />
+                          Add
+                        </button>
+                      ) : null}
+                    </div>
+                  </div>
                   <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                     <TaskActions
                       task={task}
@@ -762,6 +866,95 @@ const TasksPage = () => {
         onClose={() => setStatusModal({ open: false, task: null, status: '' })}
         onSubmit={(payload) => submitStatusUpdate(statusModal.task, payload)}
       />
+
+      {remarkModal.open && remarkModal.task ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 backdrop-blur-[2px]"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Add remark"
+          onClick={(clickEvent) => {
+            if (clickEvent.target === clickEvent.currentTarget && !savingRemark) {
+              setRemarkModal({ open: false, task: null });
+              setRemarkText('');
+            }
+          }}
+        >
+          <div className="ins-modal-panel max-w-md bg-white dark:bg-slate-900">
+            <div className="flex items-start justify-between gap-3 border-b border-slate-100 pb-3 dark:border-slate-800">
+              <div className="min-w-0">
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  Add remark
+                </h2>
+                <p className="mt-0.5 truncate text-xs text-slate-500 dark:text-slate-400">
+                  {remarkModal.task.title}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={savingRemark}
+                onClick={() => {
+                  setRemarkModal({ open: false, task: null });
+                  setRemarkText('');
+                }}
+                aria-label="Close"
+                className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-700 dark:hover:bg-slate-800 dark:hover:text-slate-200"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <form onSubmit={handleSaveRemark} className="mt-4 space-y-3">
+              {remarkModal.task.latestRemark?.text ? (
+                <div className="rounded-lg border border-slate-100 bg-slate-50 p-2.5 text-xs dark:border-slate-800 dark:bg-slate-800/60">
+                  <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                    Latest remark
+                    {remarkModal.task.latestRemark.byName
+                      ? ` · ${remarkModal.task.latestRemark.byName}`
+                      : ''}
+                  </p>
+                  <p className="mt-1 whitespace-pre-wrap text-slate-700 dark:text-slate-200">
+                    {remarkModal.task.latestRemark.text}
+                  </p>
+                </div>
+              ) : null}
+              <label className="block">
+                <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
+                  New remark *
+                </span>
+                <textarea
+                  required
+                  autoFocus
+                  rows={3}
+                  value={remarkText}
+                  onChange={(event) => setRemarkText(event.target.value)}
+                  placeholder="Write an update, note, or instruction (synced live with Admin & Employee)"
+                  className="ins-field resize-y"
+                />
+              </label>
+              <div className="flex justify-end gap-2 pt-1">
+                <button
+                  type="button"
+                  disabled={savingRemark}
+                  onClick={() => {
+                    setRemarkModal({ open: false, task: null });
+                    setRemarkText('');
+                  }}
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={savingRemark || !remarkText.trim()}
+                  className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-semibold text-white hover:bg-slate-800 disabled:opacity-60"
+                >
+                  {savingRemark ? 'Saving…' : 'Save remark'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      ) : null}
 
       {deleteTarget ? (
         <div
