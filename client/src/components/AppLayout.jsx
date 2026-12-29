@@ -416,7 +416,7 @@ const AppLayout = () => {
               </button>
 
               <Link
-                to={isBoss ? '/tasks' : '/tasks?view=my'}
+                to={isBoss ? '/tasks?new=1' : '/tasks?view=my'}
                 className="hidden h-9 items-center gap-1.5 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white sm:inline-flex"
               >
                 <Plus size={14} />

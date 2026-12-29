@@ -63,12 +63,22 @@ const TasksPage = () => {
   const priorityFilter = ['HIGH', 'MEDIUM', 'LOW'].includes(rawPriority) ? rawPriority : '';
   const assigneeFilter = isBoss ? searchParams.get('assignedTo') || '' : '';
   const paramSearch = searchParams.get('search') || '';
+  const openNewParam = searchParams.get('new') === '1';
   const activeTab = rawView && allowedIds.has(rawView) ? rawView : defaultTab;
 
   useEffect(() => {
     setSearch(paramSearch);
     setDebouncedSearch(paramSearch.trim());
   }, [paramSearch]);
+
+  useEffect(() => {
+    if (!openNewParam) return;
+    setEditingTask(null);
+    setModalOpen(true);
+    const next = new URLSearchParams(searchParams);
+    next.delete('new');
+    setSearchParams(next, { replace: true });
+  }, [openNewParam, searchParams, setSearchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

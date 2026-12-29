@@ -325,6 +325,7 @@ const getDashboard = async (req, res) => {
 
       payload.personalPendingCount = personalPendingCount;
       payload.pendingTasksCount = employeeStats.pending;
+      payload.awaitingApprovalCount = employeeStats.awaitingApproval;
       payload.completedTasksCount = employeeStats.completed;
       payload.overdueTasksCount = employeeStats.overdue;
 
