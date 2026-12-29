@@ -4,10 +4,12 @@ import {
   Bell,
   CalendarDays,
   CheckSquare,
+  ChevronRight,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
+  Plus,
   Search,
   Settings,
   Sun,
@@ -24,7 +26,7 @@ import { panelLabel, roleLabel, uploadsBaseUrl } from '../utils/taskUi';
 
 const pageTitles = {
   '/dashboard': 'Dashboard',
-  '/tasks': 'Tasks',
+  '/tasks': 'Tasks & Assignments',
   '/schedule': 'Schedule',
   '/reminders': 'Reminders',
   '/employees': 'Employees',
@@ -55,12 +57,13 @@ const AppLayout = () => {
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'main' },
       { to: '/tasks', label: isBoss ? 'Tasks & assignments' : 'My tasks', icon: CheckSquare, group: 'main' },
       { to: '/schedule', label: 'Schedule', icon: CalendarDays, group: 'main' },
-      { to: '/reminders', label: 'Reminders', icon: Bell, group: 'main' },
+      { to: '/reminders', label: 'Reminders', icon: Bell, group: 'main', badge: true },
       ...(isBoss ? [{ to: '/employees', label: 'Employees', icon: Users, group: 'workspace' }] : []),
       { to: '/settings', label: 'Settings', icon: Settings, group: 'workspace' },
     ],
     [isBoss]
   );
+
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
@@ -70,9 +73,10 @@ const AppLayout = () => {
 
   const pageTitle = useMemo(() => {
     const base = location.pathname.split('/').slice(0, 2).join('/') || '/dashboard';
-    if (base.startsWith('/tasks/')) return 'Task details';
+    if (location.pathname.startsWith('/tasks/')) return 'Task details';
+    if (base === '/tasks' && !isBoss) return 'My Tasks';
     return pageTitles[base] || pageTitles[location.pathname] || 'Workspace';
-  }, [location.pathname]);
+  }, [location.pathname, isBoss]);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -135,78 +139,117 @@ const AppLayout = () => {
   const mainNav = navItems.filter((item) => item.group === 'main');
   const workspaceNav = navItems.filter((item) => item.group === 'workspace');
 
+  const renderNavGroup = (items) => (
+    <div className="space-y-1">
+      {items.map(({ to, label, icon: Icon, badge }) => (
+        <NavLink
+          key={to}
+          to={to}
+          onClick={() => setSidebarOpen(false)}
+          className={({ isActive }) => `ins-nav-link group ${isActive ? 'ins-nav-link-active' : ''}`}
+        >
+          {({ isActive }) => (
+            <>
+              <span
+                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
+                  isActive
+                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
+                    : 'bg-slate-100 text-slate-500 group-hover:bg-white group-hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:group-hover:bg-white/10 dark:group-hover:text-white'
+                }`}
+              >
+                <Icon size={16} />
+              </span>
+              <span className="flex-1 truncate">{label}</span>
+              {badge && unreadCount > 0 ? (
+                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              ) : isActive ? (
+                <span className="h-1.5 w-1.5 rounded-full bg-blue-600 dark:bg-sky-400" />
+              ) : null}
+            </>
+          )}
+        </NavLink>
+      ))}
+    </div>
+  );
+
   const sidebar = (
-    <div className="flex h-full flex-col text-slate-200">
-      <div className="border-b border-white/10 px-5 py-5">
-        <div className="flex items-center gap-3">
+    <div className="flex h-full flex-col">
+      {/* Brand Block */}
+      <div className="border-b border-slate-200/80 px-4 py-4 dark:border-white/10">
+        <Link
+          to="/dashboard"
+          onClick={() => setSidebarOpen(false)}
+          className="flex items-center gap-3 rounded-2xl p-1.5 transition hover:bg-slate-50 dark:hover:bg-white/5"
+        >
           {logoSrc ? (
-            <img src={logoSrc} alt="" className="h-10 w-10 rounded-xl object-cover ring-1 ring-white/20" />
+            <img
+              src={logoSrc}
+              alt=""
+              className="h-10 w-10 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/20"
+            />
           ) : (
             <BrandMark />
           )}
-          <div className="min-w-0">
-            <p className="truncate text-sm font-semibold text-white">{companyName}</p>
-            <p className="mt-0.5 truncate text-[11px] text-slate-400">{COMPANY.tagline}</p>
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+              {companyName}
+            </p>
+            <div className="mt-0.5 flex items-center gap-1.5">
+              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+              <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
+                {roleLabel(user?.role)} Portal
+              </p>
+            </div>
           </div>
-        </div>
+        </Link>
       </div>
 
-      <nav className="flex-1 space-y-5 overflow-y-auto px-3 py-5">
+      {/* Grouped Navigation */}
+      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
         <div>
-          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
             {panelLabel(user?.role)}
           </p>
-          <div className="space-y-1">
-            {mainNav.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                onClick={() => setSidebarOpen(false)}
-                className={({ isActive }) => `ins-nav-link ${isActive ? 'ins-nav-link-active' : ''}`}
-              >
-                <Icon size={17} />
-                {label}
-              </NavLink>
-            ))}
-          </div>
+          {renderNavGroup(mainNav)}
         </div>
 
         <div>
-          <p className="px-3 pb-2 text-[10px] font-semibold uppercase tracking-[0.18em] text-slate-500">
+          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
             Workspace
           </p>
-          <div className="space-y-1">
-            {workspaceNav.map(({ to, label, icon: Icon }) => (
-              <NavLink
-                key={to}
-                to={to}
-                onClick={() => setSidebarOpen(false)}
-                className={({ isActive }) => `ins-nav-link ${isActive ? 'ins-nav-link-active' : ''}`}
-              >
-                <Icon size={17} />
-                {label}
-              </NavLink>
-            ))}
-          </div>
+          {renderNavGroup(workspaceNav)}
         </div>
       </nav>
 
-      <div className="border-t border-white/10 p-4">
-        <div className="flex items-center gap-3 rounded-xl bg-white/5 px-3 py-2.5 ring-1 ring-white/10">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-cyan-500 text-xs font-semibold text-white">
+      {/* Bottom Profile Card + Sign Out */}
+      <div className="border-t border-slate-200/80 p-3.5 dark:border-white/10">
+        <Link
+          to="/settings"
+          onClick={() => setSidebarOpen(false)}
+          className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5 transition hover:border-blue-300 hover:bg-white dark:border-white/10 dark:bg-white/5 dark:hover:border-blue-500/40 dark:hover:bg-white/10"
+        >
+          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-bold text-white shadow-sm">
             {userInitials(user?.name, user?.email)}
           </div>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-white">{user?.name}</p>
-            <p className="truncate text-[11px] text-slate-400">{roleLabel(user?.role)}</p>
+            <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
+              {user?.name}
+            </p>
+            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
+              {roleLabel(user?.role)}
+            </p>
           </div>
-        </div>
+          <ChevronRight size={14} className="shrink-0 text-slate-400" />
+        </Link>
+
         <button
           type="button"
           onClick={handleLogout}
-          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-lg border border-white/10 px-3 py-2 text-xs font-medium text-slate-300 transition hover:bg-white/5 hover:text-white"
+          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-rose-500/30 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
         >
-          <LogOut size={15} />
+          <LogOut size={14} />
           Sign out
         </button>
       </div>
@@ -215,20 +258,22 @@ const AppLayout = () => {
 
   return (
     <div className="min-h-screen app-shell-main">
-      <aside className="ins-sidebar fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block">{sidebar}</aside>
+      <aside className="ins-sidebar fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block">
+        {sidebar}
+      </aside>
 
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
-            className="absolute inset-0 bg-slate-950/50 backdrop-blur-[1px]"
+            className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px]"
             aria-label="Close menu"
             onClick={() => setSidebarOpen(false)}
           />
           <aside className="ins-sidebar relative z-50 h-full w-[min(18rem,92vw)] max-w-sm shadow-2xl">
             <button
               type="button"
-              className="absolute right-3 top-4 rounded-md p-1 text-slate-300 hover:bg-white/10"
+              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
               onClick={() => setSidebarOpen(false)}
               aria-label="Close sidebar"
             >
@@ -241,56 +286,77 @@ const AppLayout = () => {
 
       <div className="lg:pl-[17rem]">
         <header className="ins-topbar sticky top-0 z-30 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-4">
+          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 sm:gap-4">
             <div className="flex min-w-0 items-center gap-3">
               <button
                 type="button"
-                className="ins-touch-btn rounded-lg border border-slate-200 p-2 text-slate-600 hover:bg-slate-50 max-lg:inline-flex lg:hidden"
+                className="ins-touch-btn rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 max-lg:inline-flex lg:hidden"
                 onClick={() => setSidebarOpen(true)}
                 aria-label="Open menu"
               >
                 <Menu size={20} />
               </button>
               <div className="min-w-0">
-                <p className="hidden truncate text-[11px] font-medium text-slate-500 sm:block">
-                  {companyName} <span className="mx-1 text-slate-300">/</span> {pageTitle}
-                </p>
-                <h1 className="truncate text-base font-semibold tracking-tight text-slate-900 sm:text-lg">{pageTitle}</h1>
+                <div className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500 sm:flex">
+                  <span className="truncate">{companyName}</span>
+                  <span>/</span>
+                  <span className="text-slate-600 dark:text-slate-300">{pageTitle}</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <h1 className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
+                    {pageTitle}
+                  </h1>
+                  <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300 xl:inline-flex">
+                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                    IST Sync
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="flex items-center gap-2 sm:gap-2.5">
               <form onSubmit={handleQuickSearch} className="relative hidden md:block">
-                <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                />
                 <input
                   type="search"
                   value={quickSearch}
                   onChange={(event) => setQuickSearch(event.target.value)}
                   placeholder="Search tasks…"
                   aria-label="Quick search tasks"
-                  className="h-9 w-52 rounded-full border border-slate-200 bg-slate-50 pl-8 pr-3 text-xs text-slate-700 outline-none transition focus:w-64 focus:border-blue-500"
+                  className="h-9 w-56 rounded-full border border-slate-200 bg-slate-50/90 pl-9 pr-3.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:w-68 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:focus:bg-slate-900"
                 />
               </form>
+
+              <Link
+                to={isBoss ? '/tasks' : '/tasks?view=my'}
+                className="hidden items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 xl:inline-flex"
+              >
+                <Plus size={14} />
+                {isBoss ? 'New Task' : 'Tasks'}
+              </Link>
 
               <button
                 type="button"
                 onClick={() => setIsDark((current) => !current)}
                 aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
                 title={isDark ? 'Light mode' : 'Dark mode'}
-                className="rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-50"
+                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
               >
-                {isDark ? <Sun size={17} /> : <Moon size={17} />}
+                {isDark ? <Sun size={16} /> : <Moon size={16} />}
               </button>
 
               <button
                 type="button"
-                className="relative rounded-lg border border-slate-200 p-2 text-slate-600 transition hover:bg-slate-50"
+                className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
                 aria-label="Notifications"
                 onClick={() => navigate('/reminders?tab=notifications')}
               >
-                <Bell size={17} />
+                <Bell size={16} />
                 {unreadCount > 0 ? (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold leading-none text-white ring-2 ring-white">
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-slate-900">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 ) : null}
@@ -298,12 +364,14 @@ const AppLayout = () => {
 
               <Link
                 to="/settings"
-                className="hidden items-center gap-2 rounded-full border border-slate-200 bg-slate-50 py-1 pl-1.5 pr-3 transition hover:bg-slate-100 sm:inline-flex"
+                className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 shadow-xs transition hover:border-blue-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 sm:inline-flex"
               >
-                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 text-[10px] font-semibold text-white">
+                <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 text-[10px] font-bold text-white">
                   {userInitials(user?.name, user?.email)}
                 </span>
-                <span className="text-xs font-medium text-slate-700">{roleLabel(user?.role)}</span>
+                <span className="max-w-[7.5rem] truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                  {user?.name || roleLabel(user?.role)}
+                </span>
               </Link>
             </div>
           </div>
