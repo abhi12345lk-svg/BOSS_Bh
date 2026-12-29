@@ -1,7 +1,16 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { AlertTriangle, BellPlus, CalendarPlus, Pencil, Plus, RefreshCw, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  BellPlus,
+  CalendarPlus,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
@@ -229,8 +238,38 @@ const TasksPage = () => {
 
   const currentUserId = userIdOf(user);
 
+  const renderTaskOwnerCell = (task, isSelfPersonal, isEmployeeSelfTask) => {
+    const byName = task.assignedBy?.name || '—';
+    const toName = task.assignedTo?.name || '—';
+
+    if (isSelfPersonal) {
+      return (
+        <div>
+          <p className="font-medium text-slate-800 dark:text-slate-200">{toName}</p>
+          <p className="text-[11px] text-slate-400">{isBoss ? 'Personal task' : 'Self-created'}</p>
+        </div>
+      );
+    }
+
+    if (isEmployeeSelfTask) {
+      return (
+        <div>
+          <p className="font-medium text-slate-800 dark:text-slate-200">{toName}</p>
+          <p className="text-[11px] text-sky-600 dark:text-sky-400">Self-created by Employee</p>
+        </div>
+      );
+    }
+
+    return (
+      <div>
+        <p className="font-medium text-slate-800 dark:text-slate-200">{toName}</p>
+        <p className="text-[11px] text-slate-400">From {byName}</p>
+      </div>
+    );
+  };
+
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
@@ -267,180 +306,364 @@ const TasksPage = () => {
         </div>
       </div>
 
-      <div className="ins-tab-wrap">
-        {tabs.map((tab) => {
-          const count = tabCounts[tab.id];
-          return (
-            <button
-              key={`${tab.id}-desktop`}
-              type="button"
-              onClick={() => updateParams(tab.id, priorityFilter)}
-              className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
-                activeTab === tab.id
-                  ? 'border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600'
-                  : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
-              }`}
-            >
-              {tab.label}
-              {typeof count === 'number' ? (
-                <span className={`ml-1 text-[11px] ${activeTab === tab.id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'}`}>
-                  ({count})
-                </span>
-              ) : null}
-            </button>
-          );
-        })}
-      </div>
+      {/* Unified Filter & Tab Toolbar */}
+      <section className="page-card space-y-3 p-3.5 sm:p-4">
+        <div className="ins-tab-wrap">
+          {tabs.map((tab) => {
+            const count = tabCounts[tab.id];
+            return (
+              <button
+                key={`${tab.id}-desktop`}
+                type="button"
+                onClick={() => updateParams(tab.id, priorityFilter)}
+                className={`rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                  activeTab === tab.id
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600'
+                    : 'border-slate-200 bg-white text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700'
+                }`}
+              >
+                {tab.label}
+                {typeof count === 'number' ? (
+                  <span
+                    className={`ml-1 text-[11px] ${
+                      activeTab === tab.id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'
+                    }`}
+                  >
+                    ({count})
+                  </span>
+                ) : null}
+              </button>
+            );
+          })}
+        </div>
 
-      <div className="ins-tab-scroll -mx-1 px-1">
-        {tabs.map((tab) => {
-          const count = tabCounts[tab.id];
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => updateParams(tab.id, priorityFilter)}
-              className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
-            >
-              {tab.short}
-              {typeof count === 'number' ? ` (${count})` : ''}
-            </button>
-          );
-        })}
-      </div>
+        <div className="ins-tab-scroll -mx-1 px-1">
+          {tabs.map((tab) => {
+            const count = tabCounts[tab.id];
+            return (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => updateParams(tab.id, priorityFilter)}
+                className={`ins-tab-pill ${activeTab === tab.id ? 'ins-tab-pill-active' : ''}`}
+              >
+                {tab.short}
+                {typeof count === 'number' ? ` (${count})` : ''}
+              </button>
+            );
+          })}
+        </div>
 
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative flex-1 sm:max-w-sm">
-          <input
-            value={search}
-            onChange={(event) => setSearch(event.target.value)}
-            placeholder="Search tasks by title or description"
-            className="ins-field pr-9"
-          />
-          {search ? (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <div className="relative flex-1">
+            <input
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search tasks by title or description"
+              className="ins-field pr-9"
+            />
+            {search ? (
+              <button
+                type="button"
+                onClick={() => setSearch('')}
+                aria-label="Clear search"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X size={16} />
+              </button>
+            ) : null}
+          </div>
+
+          <select
+            aria-label="Filter by priority"
+            value={priorityFilter}
+            onChange={(event) => updateParams(activeTab, event.target.value)}
+            className="ins-field shrink-0 sm:w-44"
+          >
+            <option value="">All priorities</option>
+            <option value="HIGH">High priority</option>
+            <option value="MEDIUM">Medium priority</option>
+            <option value="LOW">Low priority</option>
+          </select>
+
+          {isBoss && bhUsers.length > 0 && activeTab !== 'personal' ? (
+            <select
+              aria-label="Filter by Employee"
+              value={assigneeFilter}
+              onChange={(event) => updateParams(activeTab, priorityFilter, event.target.value)}
+              className="ins-field shrink-0 sm:w-52"
+            >
+              <option value="">All Employees</option>
+              {bhUsers.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+          ) : null}
+
+          {hasFilters ? (
             <button
               type="button"
-              onClick={() => setSearch('')}
-              aria-label="Clear search"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              onClick={() => {
+                setSearch('');
+                setDebouncedSearch('');
+                updateParams(defaultTab, '', '');
+              }}
+              className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
             >
-              <X size={16} />
+              Clear filters
             </button>
           ) : null}
         </div>
+      </section>
 
-        <select
-          aria-label="Filter by priority"
-          value={priorityFilter}
-          onChange={(event) => updateParams(activeTab, event.target.value)}
-          className="ins-field shrink-0 sm:w-44"
-        >
-          <option value="">All priorities</option>
-          <option value="HIGH">High priority</option>
-          <option value="MEDIUM">Medium priority</option>
-          <option value="LOW">Low priority</option>
-        </select>
+      {/* Results Header */}
+      {!loading && (
+        <div className="flex items-center justify-between px-0.5 text-xs text-slate-500 dark:text-slate-400">
+          <p>
+            Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{tasks.length}</span>{' '}
+            {tasks.length === 1 ? 'task' : 'tasks'}
+          </p>
+          <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
+            <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+            Live synced
+          </span>
+        </div>
+      )}
 
-        {isBoss && bhUsers.length > 0 && activeTab !== 'personal' ? (
-          <select
-            aria-label="Filter by Employee"
-            value={assigneeFilter}
-            onChange={(event) => updateParams(activeTab, priorityFilter, event.target.value)}
-            className="ins-field shrink-0 sm:w-52"
-          >
-            <option value="">All Employees</option>
-            {bhUsers.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.name}
-              </option>
-            ))}
-          </select>
-        ) : null}
+      {/* Structured Tasks Table (Desktop lg+) + Mobile Cards */}
+      {loading ? (
+        <div className="page-card p-6 text-sm text-slate-500 dark:text-slate-400">Loading tasks…</div>
+      ) : tasks.length === 0 ? (
+        <div className="page-card p-8 text-center text-sm text-slate-500 dark:text-slate-400">
+          No tasks match the current filter.
+        </div>
+      ) : (
+        <>
+          {/* Desktop Structured Table */}
+          <section className="page-card hidden overflow-hidden lg:block">
+            <div className="overflow-x-auto">
+              <table className="w-full min-w-[920px] text-left text-xs">
+                <thead className="border-b border-slate-200 bg-slate-50/80 text-[11px] uppercase tracking-wider text-slate-500 dark:border-slate-800 dark:bg-slate-900/60 dark:text-slate-400">
+                  <tr>
+                    <th className="px-4 py-3 font-semibold">Task</th>
+                    <th className="px-4 py-3 font-semibold">{isBoss ? 'Assignee / Origin' : 'Owner / Source'}</th>
+                    <th className="px-4 py-3 font-semibold">Priority</th>
+                    <th className="px-4 py-3 font-semibold">Status</th>
+                    <th className="px-4 py-3 font-semibold">Schedule (IST)</th>
+                    <th className="px-4 py-3 text-right font-semibold">Actions</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
+                  {tasks.map((task) => {
+                    const assignedById = userIdOf(task.assignedBy);
+                    const assignedToId = userIdOf(task.assignedTo);
+                    const isSelfPersonal =
+                      assignedById === currentUserId && assignedToId === currentUserId;
+                    const isEmployeeSelfTask =
+                      isBoss && assignedById === assignedToId && assignedToId !== currentUserId;
+                    const isFinished = ['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status);
+                    const canEdit = !task.isArchived && !isFinished && (isBoss || isSelfPersonal);
+                    const canLinkTools = !task.isArchived && !isFinished;
 
-        {hasFilters ? (
-          <button
-            type="button"
-            onClick={() => {
-              setSearch('');
-              setDebouncedSearch('');
-              updateParams(defaultTab, '', '');
-            }}
-            className="rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-          >
-            Clear filters
-          </button>
-        ) : null}
-      </div>
+                    return (
+                      <tr
+                        key={task._id}
+                        className="transition hover:bg-slate-50/70 dark:hover:bg-slate-800/40"
+                      >
+                        <td className="max-w-[260px] px-4 py-3.5 align-top">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Link
+                              to={`/tasks/${task._id}`}
+                              className="text-sm font-semibold text-slate-900 hover:text-blue-600 hover:underline dark:text-slate-100 dark:hover:text-blue-400"
+                            >
+                              {task.title}
+                            </Link>
+                            {isSelfPersonal ? (
+                              <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                                {isBoss ? 'Personal' : 'My task'}
+                              </span>
+                            ) : null}
+                            {isEmployeeSelfTask ? (
+                              <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                                Employee created
+                              </span>
+                            ) : null}
+                            {task.revisedDueStatus === 'PENDING' ? (
+                              <span className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-medium text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                                Due revision
+                              </span>
+                            ) : null}
+                          </div>
+                          <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                            {task.description || 'No description'}
+                          </p>
+                        </td>
 
-      <div className="space-y-3">
-        {!loading && (
-          <div className="flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-            <p>
-              Showing <span className="font-semibold text-slate-700 dark:text-slate-200">{tasks.length}</span>{' '}
-              {tasks.length === 1 ? 'task' : 'tasks'}
-            </p>
-            <span className="inline-flex items-center gap-1.5 text-[11px] text-emerald-600 dark:text-emerald-400">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              Live synced
-            </span>
-          </div>
-        )}
-        {loading && <p className="text-sm text-slate-500 dark:text-slate-400">Loading tasks…</p>}
-        {!loading && tasks.length === 0 && (
-          <div className="page-card p-6 text-sm text-slate-500 dark:text-slate-400">
-            No tasks match the current filter.
-          </div>
-        )}
-        {!loading &&
-          tasks.map((task) => {
-            const assignedById = userIdOf(task.assignedBy);
-            const assignedToId = userIdOf(task.assignedTo);
-            const isSelfPersonal = assignedById === currentUserId && assignedToId === currentUserId;
-            const isEmployeeSelfTask =
-              isBoss && assignedById === assignedToId && assignedToId !== currentUserId;
-            const isFinished = ['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status);
-            const canEdit = !task.isArchived && !isFinished && (isBoss || isSelfPersonal);
-            const canLinkTools = !task.isArchived && !isFinished;
+                        <td className="px-4 py-3.5 align-top">
+                          {renderTaskOwnerCell(task, isSelfPersonal, isEmployeeSelfTask)}
+                        </td>
 
-            return (
-              <article key={task._id} className="page-card p-4">
-                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100">
-                        {task.title}
-                      </Link>
-                      <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
-                        {task.priority}
+                        <td className="px-4 py-3.5 align-top">
+                          <span
+                            className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${priorityClass(
+                              task.priority
+                            )}`}
+                          >
+                            {task.priority}
+                          </span>
+                        </td>
+
+                        <td className="px-4 py-3.5 align-top">
+                          <span
+                            className={`inline-block rounded border px-2 py-0.5 text-[11px] font-semibold ${displayStatusClass(
+                              task
+                            )}`}
+                          >
+                            {displayTaskStatus(task)}
+                          </span>
+                        </td>
+
+                        <td className="whitespace-nowrap px-4 py-3.5 align-top text-[11px] text-slate-600 dark:text-slate-300">
+                          <p>
+                            <span className="text-slate-400">Due:</span>{' '}
+                            {task.dueAt ? formatISTDateTime(task.dueAt) : 'No deadline'}
+                          </p>
+                          {task.startAt ? (
+                            <p className="mt-0.5 text-slate-400">
+                              Start: {formatISTDateTime(task.startAt)}
+                            </p>
+                          ) : null}
+                        </td>
+
+                        <td className="px-4 py-3.5 text-right align-top">
+                          <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
+                            <TaskActions
+                              task={task}
+                              user={user}
+                              isBoss={isBoss}
+                              onStatusPrompt={openStatusPrompt}
+                              onCancel={handleCancel}
+                              compact
+                            />
+                            {canLinkTools ? (
+                              <>
+                                <Link
+                                  to={`/schedule?taskId=${task._id}`}
+                                  title="Add to Schedule"
+                                  aria-label="Add to Schedule"
+                                  className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                >
+                                  <CalendarPlus size={14} />
+                                </Link>
+                                <Link
+                                  to={`/reminders?tab=reminders&taskId=${task._id}`}
+                                  title="Set Reminder"
+                                  aria-label="Set Reminder"
+                                  className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                                >
+                                  <BellPlus size={14} />
+                                </Link>
+                              </>
+                            ) : null}
+                            {canEdit ? (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditingTask(task);
+                                  setModalOpen(true);
+                                }}
+                                className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                              >
+                                <Pencil size={12} />
+                                Edit
+                              </button>
+                            ) : null}
+                            <Link
+                              to={`/tasks/${task._id}`}
+                              className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                            >
+                              Details
+                            </Link>
+                            {isBoss ? (
+                              <button
+                                type="button"
+                                onClick={() => setDeleteTarget(task)}
+                                title="Delete task"
+                                aria-label="Delete task"
+                                className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                              >
+                                <Trash2 size={14} />
+                              </button>
+                            ) : null}
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          {/* Mobile Structured Cards (< lg) */}
+          <div className="space-y-3 lg:hidden">
+            {tasks.map((task) => {
+              const assignedById = userIdOf(task.assignedBy);
+              const assignedToId = userIdOf(task.assignedTo);
+              const isSelfPersonal =
+                assignedById === currentUserId && assignedToId === currentUserId;
+              const isEmployeeSelfTask =
+                isBoss && assignedById === assignedToId && assignedToId !== currentUserId;
+              const isFinished = ['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status);
+              const canEdit = !task.isArchived && !isFinished && (isBoss || isSelfPersonal);
+              const canLinkTools = !task.isArchived && !isFinished;
+
+              return (
+                <article key={task._id} className="page-card p-4">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Link
+                      to={`/tasks/${task._id}`}
+                      className="text-sm font-semibold text-slate-900 hover:underline dark:text-slate-100"
+                    >
+                      {task.title}
+                    </Link>
+                    <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
+                      {task.priority}
+                    </span>
+                    <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
+                      {displayTaskStatus(task)}
+                    </span>
+                    {isSelfPersonal ? (
+                      <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {isBoss ? 'Personal' : 'My task'}
                       </span>
-                      <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
-                        {displayTaskStatus(task)}
+                    ) : null}
+                    {isEmployeeSelfTask ? (
+                      <span className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                        Employee created
                       </span>
-                      {isSelfPersonal ? (
-                        <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                          {isBoss ? 'Personal' : 'My task'}
-                        </span>
-                      ) : null}
-                      {isEmployeeSelfTask ? (
-                        <span className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                          Employee created
-                        </span>
-                      ) : null}
-                      {task.revisedDueStatus === 'PENDING' && (
-                        <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                          Revised due pending
-                        </span>
-                      )}
-                    </div>
-                    <p className="mt-1.5 text-sm text-slate-500 dark:text-slate-400">{task.description || 'No description'}</p>
-                    <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
-                      Assigned by {task.assignedBy?.name || '—'} · Assigned to {task.assignedTo?.name || '—'}
-                      {task.startAt ? ` · Start ${formatISTDateTime(task.startAt)}` : ''}
-                      {task.dueAt ? ` · Due ${formatISTDateTime(task.dueAt)}` : ''}
-                    </p>
+                    ) : null}
                   </div>
-
-                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800 lg:w-auto lg:justify-end lg:border-0 lg:pt-0">
+                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                    {task.description || 'No description'}
+                  </p>
+                  <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-900/50">
+                    <div>
+                      <span className="text-slate-400">Owner:</span>{' '}
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {task.assignedTo?.name || '—'}
+                      </span>
+                    </div>
+                    <div>
+                      <span className="text-slate-400">Due:</span>{' '}
+                      <span className="font-medium text-slate-700 dark:text-slate-200">
+                        {task.dueAt ? formatISTDateTime(task.dueAt) : 'No deadline'}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 dark:border-slate-800">
                     <TaskActions
                       task={task}
                       user={user}
@@ -454,19 +677,17 @@ const TasksPage = () => {
                       <>
                         <Link
                           to={`/schedule?taskId=${task._id}`}
-                          title="Add to Schedule"
-                          aria-label="Add to Schedule"
-                          className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         >
-                          <CalendarPlus size={14} />
+                          <CalendarPlus size={13} />
+                          Schedule
                         </Link>
                         <Link
                           to={`/reminders?tab=reminders&taskId=${task._id}`}
-                          title="Set Reminder"
-                          aria-label="Set Reminder"
-                          className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-white p-1.5 text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300 dark:hover:bg-slate-700"
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
                         >
-                          <BellPlus size={14} />
+                          <BellPlus size={13} />
+                          Remind
                         </Link>
                       </>
                     ) : null}
@@ -477,7 +698,7 @@ const TasksPage = () => {
                           setEditingTask(task);
                           setModalOpen(true);
                         }}
-                        className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                       >
                         <Pencil size={12} />
                         Edit
@@ -485,7 +706,7 @@ const TasksPage = () => {
                     ) : null}
                     <Link
                       to={`/tasks/${task._id}`}
-                      className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                      className="inline-flex items-center rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
                     >
                       Details
                     </Link>
@@ -493,24 +714,25 @@ const TasksPage = () => {
                       <button
                         type="button"
                         onClick={() => setDeleteTarget(task)}
-                        title="Delete task"
-                        aria-label="Delete task"
-                        className="inline-flex items-center justify-center rounded-md border border-rose-200 bg-white p-1.5 text-rose-600 hover:bg-rose-50 dark:border-rose-900/70 dark:bg-slate-800 dark:text-rose-400 dark:hover:bg-rose-950/50"
+                        className="inline-flex items-center gap-1 rounded-md border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 dark:border-rose-900/70 dark:bg-slate-800 dark:text-rose-400"
                       >
-                        <Trash2 size={14} />
+                        <Trash2 size={12} />
+                        Delete
                       </button>
                     ) : null}
                   </div>
-                </div>
-              </article>
-            );
-          })}
-      </div>
+                </article>
+              );
+            })}
+          </div>
+        </>
+      )}
 
       <NewTaskModal
         open={modalOpen}
         editTask={editingTask}
         defaultAssigneeId={assigneeFilter}
+        defaultToSelf={activeTab === 'personal'}
         onClose={() => {
           setModalOpen(false);
           setEditingTask(null);
