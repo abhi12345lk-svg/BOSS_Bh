@@ -55,6 +55,7 @@ const RemindersPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
   const paramTaskId = searchParams.get('taskId');
+  const paramEventId = searchParams.get('eventId');
   const tab = rawTab === 'reminders' ? 'reminders' : 'notifications';
 
   const [notifications, setNotifications] = useState([]);
@@ -130,15 +131,18 @@ const RemindersPage = () => {
     const activeTasks = (taskRes.data.tasks || []).filter(
       (task) => !['COMPLETED', 'REVIEWED', 'CANCELLED'].includes(task.status)
     );
-    const mergedEvents = [
-      ...(ownEventsRes.data.events || []),
-      ...(sharedEventsRes.data.events || []),
-    ];
+    const eventMap = new Map();
+    [...(ownEventsRes.data.events || []), ...(sharedEventsRes.data.events || [])].forEach((ev) => {
+      if (ev?._id && !eventMap.has(String(ev._id))) {
+        eventMap.set(String(ev._id), ev);
+      }
+    });
+    const mergedEvents = [...eventMap.values()];
 
     setUsers(userRes.data.users || []);
     setTasks(activeTasks);
     setEvents(mergedEvents);
-    return activeTasks;
+    return { activeTasks, mergedEvents };
   };
 
   useEffect(() => {
@@ -164,7 +168,7 @@ const RemindersPage = () => {
     setEditingReminder(null);
     setModalOpen(true);
     loadReferenceData()
-      .then((activeTasks) => {
+      .then(({ activeTasks }) => {
         const picked = (activeTasks || []).find((item) => item._id === paramTaskId);
         setForm({
           ...emptyForm,
@@ -179,6 +183,29 @@ const RemindersPage = () => {
       .catch(() => {});
     setSearchParams({ tab: 'reminders' }, { replace: true });
   }, [paramTaskId, loading]);
+
+  useEffect(() => {
+    if (!paramEventId || loading) return;
+    setEditingReminder(null);
+    setModalOpen(true);
+    loadReferenceData()
+      .then(({ mergedEvents }) => {
+        const picked = (mergedEvents || []).find((item) => item._id === paramEventId);
+        const canPreset15m =
+          picked?.startAt && new Date(picked.startAt).getTime() - 15 * 60 * 1000 > Date.now();
+        setForm({
+          ...emptyForm,
+          title: picked ? `Reminder: ${picked.title}` : '',
+          userId: currentUserId,
+          linkType: 'event',
+          eventId: paramEventId,
+          reminderPreset: canPreset15m ? '15m' : 'custom',
+          customRemindAt: defaultFutureLocal(),
+        });
+      })
+      .catch(() => {});
+    setSearchParams({ tab: 'reminders' }, { replace: true });
+  }, [paramEventId, loading]);
 
   useLiveSync(() => {
     loadCore().catch(() => {});
@@ -241,9 +268,12 @@ const RemindersPage = () => {
   );
 
   const availableEvents = useMemo(() => {
-    if (!isBoss) return events;
-    if (!form.userId) return events;
-    return events.filter((item) => userIdOf(item.userId) === form.userId);
+    if (!isBoss || !form.userId) return events;
+    return events.filter(
+      (item) =>
+        userIdOf(item.userId) === form.userId ||
+        (item.participants || []).some((p) => userIdOf(p) === form.userId)
+    );
   }, [events, isBoss, form.userId]);
 
   const canUseRelativePreset = useMemo(() => {

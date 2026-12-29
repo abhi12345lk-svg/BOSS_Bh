@@ -37,6 +37,72 @@ const canManageEvent = (user, event) => {
   return user.role === 'BOSS' && event.isPrivate === false;
 };
 
+const taskAppearsOnDay = (task, dayStart, dayEnd, dateKey, todayKey, now) => {
+  const due = task.dueAt ? new Date(task.dueAt) : null;
+  const startAt = task.startAt ? new Date(task.startAt) : null;
+  if (due && due >= dayStart && due <= dayEnd) return true;
+  if (startAt && startAt >= dayStart && startAt <= dayEnd) return true;
+  if (startAt && due && startAt <= dayEnd && due >= dayStart) return true;
+  if (dateKey === todayKey && isTaskActiveOnDate(task, dayStart, dayEnd, now)) return true;
+  return false;
+};
+
+const buildTaskFilter = async (req, view, userFilterId = '') => {
+  const filter = {
+    isArchived: { $ne: true },
+    $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+    status: { $in: ACTIVE_STATUSES },
+  };
+
+  if (view === 'other') {
+    // Employees only see Admin's non-private shared calendar events, never Admin's personal tasks.
+    if (req.user.role !== 'BOSS') {
+      return { empty: true };
+    }
+    const otherUsers = await getOtherUsers(req.user);
+    if (!otherUsers.length) {
+      return { empty: true };
+    }
+    if (userFilterId) {
+      const allowed = otherUsers.some((u) => String(u._id) === String(userFilterId));
+      if (!allowed) return { empty: true };
+      filter.assignedTo = userFilterId;
+    } else {
+      filter.assignedTo = { $in: otherUsers.map((u) => u._id) };
+    }
+  } else if (req.user.role !== 'BOSS') {
+    filter.assignedTo = req.user._id;
+  }
+
+  return { filter };
+};
+
+const attachMyReminders = async (events, userId) => {
+  if (!events.length) return [];
+  const eventIds = events.map((e) => e._id);
+  const reminders = await Reminder.find({
+    userId,
+    eventId: { $in: eventIds },
+    isSent: false,
+  })
+    .select('_id eventId title remindAt')
+    .sort({ remindAt: 1 })
+    .lean();
+
+  const byEventId = new Map();
+  for (const r of reminders) {
+    const key = String(r.eventId);
+    if (!byEventId.has(key)) {
+      byEventId.set(key, { _id: r._id, id: r._id, title: r.title, remindAt: r.remindAt });
+    }
+  }
+
+  return events.map((event) => ({
+    ...serializeEvent(event),
+    myReminder: byEventId.get(String(event._id)) || null,
+  }));
+};
+
 const resolveParticipants = async (req, rawParticipants) => {
   if (!Array.isArray(rawParticipants) || rawParticipants.length === 0) {
     return [];
@@ -121,7 +187,7 @@ const listSchedule = async (req, res) => {
       );
       return res.json({
         view: view === 'other' ? 'other' : 'own',
-        events: events.map(serializeEvent),
+        events: await attachMyReminders(events, req.user._id),
       });
     }
 
@@ -130,24 +196,34 @@ const listSchedule = async (req, res) => {
         return res.status(400).json({ message: 'month must be YYYY-MM' });
       }
 
-      const viewResult = await buildViewFilter(req, view, userFilterId);
-      if (viewResult.empty) {
-        return res.json({ month: monthKey, view, busyDates: [], events: [] });
-      }
-
       const [year, monthNum] = monthKey.split('-').map((part) => Number(part));
       const nextMonthStartKey =
         monthNum === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNum + 1).padStart(2, '0')}-01`;
       const monthStart = getIstDayBounds(`${monthKey}-01`).start;
       const monthEnd = new Date(getIstDayBounds(nextMonthStartKey).start.getTime() - 1);
+      const now = new Date();
+      const todayKey = getIstDateKey(now);
 
-      const filter = {
-        ...viewResult.filter,
-        startAt: { $lte: monthEnd },
-        endAt: { $gte: monthStart },
-      };
+      const [viewResult, taskViewResult] = await Promise.all([
+        buildViewFilter(req, view, userFilterId),
+        buildTaskFilter(req, view, userFilterId),
+      ]);
 
-      const events = await ScheduleEvent.find(filter).select('startAt endAt').sort({ startAt: 1 });
+      const [events, monthTasks] = await Promise.all([
+        viewResult.empty
+          ? Promise.resolve([])
+          : ScheduleEvent.find({
+              ...viewResult.filter,
+              startAt: { $lte: monthEnd },
+              endAt: { $gte: monthStart },
+            })
+              .select('startAt endAt')
+              .sort({ startAt: 1 }),
+        taskViewResult.empty
+          ? Promise.resolve([])
+          : Task.find(taskViewResult.filter).select('startAt dueAt status isRequest requestStatus'),
+      ]);
+
       const busyDates = [
         ...new Set(
           events.flatMap((event) => {
@@ -165,10 +241,24 @@ const listSchedule = async (req, res) => {
         ),
       ].sort();
 
+      const busyTaskSet = new Set();
+      if (monthTasks.length) {
+        const lastDay = new Date(monthEnd.getTime() - 1000);
+        const totalDays = Number(getIstDateKey(lastDay).slice(8, 10));
+        for (let d = 1; d <= totalDays; d += 1) {
+          const dayKey = `${monthKey}-${String(d).padStart(2, '0')}`;
+          const { start: dayStart, end: dayEnd } = getIstDayBounds(dayKey);
+          if (monthTasks.some((task) => taskAppearsOnDay(task, dayStart, dayEnd, dayKey, todayKey, now))) {
+            busyTaskSet.add(dayKey);
+          }
+        }
+      }
+
       return res.json({
         month: monthKey,
         view: view === 'other' ? 'other' : 'own',
         busyDates,
+        busyTaskDates: [...busyTaskSet].sort(),
         events: [],
       });
     }
@@ -179,57 +269,41 @@ const listSchedule = async (req, res) => {
     }
 
     const { start, end } = getIstDayBounds(dateKey);
-    const viewResult = await buildViewFilter(req, view, userFilterId);
-    if (viewResult.empty) {
-      return res.json({ date: dateKey, view, events: [], tasks: [] });
-    }
-
-    const filter = {
-      ...viewResult.filter,
-      startAt: { $lte: end },
-      endAt: { $gte: start },
-    };
-
-    const taskFilter = {
-      isArchived: { $ne: true },
-      $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
-      status: { $in: ACTIVE_STATUSES },
-    };
-    if (view === 'other') {
-      const otherUsers = await getOtherUsers(req.user);
-      if (req.user.role === 'BOSS' && userFilterId) {
-        taskFilter.assignedTo = userFilterId;
-      } else {
-        taskFilter.assignedTo = { $in: otherUsers.map((u) => u._id) };
-      }
-    } else if (req.user.role !== 'BOSS') {
-      taskFilter.assignedTo = req.user._id;
-    }
-
     const now = new Date();
+    const todayKey = getIstDateKey(now);
+    const [viewResult, taskViewResult] = await Promise.all([
+      buildViewFilter(req, view, userFilterId),
+      buildTaskFilter(req, view, userFilterId),
+    ]);
+
     const [events, candidateTasks] = await Promise.all([
-      populateEvent(ScheduleEvent.find(filter).sort({ startAt: 1 })),
-      Task.find(taskFilter)
-        .populate('assignedBy', 'name email role')
-        .populate('assignedTo', 'name email role')
-        .sort({ dueAt: 1, priority: 1 }),
+      viewResult.empty
+        ? Promise.resolve([])
+        : populateEvent(
+            ScheduleEvent.find({
+              ...viewResult.filter,
+              startAt: { $lte: end },
+              endAt: { $gte: start },
+            }).sort({ startAt: 1 })
+          ),
+      taskViewResult.empty
+        ? Promise.resolve([])
+        : Task.find(taskViewResult.filter)
+            .populate('assignedBy', 'name email role')
+            .populate('assignedTo', 'name email role')
+            .sort({ dueAt: 1, priority: 1 }),
     ]);
 
     const dayTasks = candidateTasks
-      .filter((task) => {
-        const due = task.dueAt ? new Date(task.dueAt) : null;
-        const startAt = task.startAt ? new Date(task.startAt) : null;
-        if (due && due >= start && due <= end) return true;
-        if (startAt && startAt >= start && startAt <= end) return true;
-        return dateKey === getIstDateKey(now) && isTaskActiveOnDate(task, start, end, now);
-      })
+      .filter((task) => taskAppearsOnDay(task, start, end, dateKey, todayKey, now))
       .map((task) => serializeTask(task, now));
 
     return res.json({
       date: dateKey,
       view: view === 'other' ? 'other' : 'own',
-      events: events.map(serializeEvent),
+      events: await attachMyReminders(events, req.user._id),
       tasks: dayTasks,
+      tasksVisible: !(view === 'other' && req.user.role !== 'BOSS'),
     });
   } catch (error) {
     console.error(error);
@@ -325,7 +399,8 @@ const createScheduleEvent = async (req, res) => {
     });
 
     const populated = await populateEvent(ScheduleEvent.findById(event._id));
-    return res.status(201).json({ event: serializeEvent(populated) });
+    const [enriched] = await attachMyReminders([populated], req.user._id);
+    return res.status(201).json({ event: enriched });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: 'Unable to create schedule item' });
@@ -344,7 +419,22 @@ const updateScheduleEvent = async (req, res) => {
       return res.status(403).json({ message: 'You do not have permission to edit this schedule item' });
     }
 
-    const { title, description, eventType, startAt, endAt, location, isPrivate, participants } = req.body;
+    const {
+      title,
+      description,
+      eventType,
+      startAt,
+      endAt,
+      location,
+      isPrivate,
+      participants,
+      reminderPreset,
+      customRemindAt,
+    } = req.body;
+
+    const previousTitle = event.title;
+    const previousStartAtMs = new Date(event.startAt).getTime();
+    const previousParticipants = (event.participants || []).map((pid) => String(pid));
 
     if (title !== undefined) {
       if (!String(title).trim()) {
@@ -376,7 +466,87 @@ const updateScheduleEvent = async (req, res) => {
       return res.status(400).json({ message: 'End time must be after start time' });
     }
 
+    const normalizedPreset =
+      reminderPreset === undefined || reminderPreset === null || reminderPreset === ''
+        ? 'keep'
+        : String(reminderPreset).toLowerCase();
+
+    let nextRemindAt = null;
+    if (normalizedPreset !== 'keep' && normalizedPreset !== 'none') {
+      if (normalizedPreset === 'custom') {
+        nextRemindAt = parseDate(customRemindAt);
+        if (!nextRemindAt) {
+          return res.status(400).json({ message: 'Select a valid custom reminder date & time' });
+        }
+      } else {
+        nextRemindAt = resolveReminderAt({
+          reminderPreset: normalizedPreset,
+          customRemindAt,
+          dueAt: event.startAt,
+          startAt: event.startAt,
+        });
+      }
+      if (!nextRemindAt || nextRemindAt <= new Date()) {
+        return res.status(400).json({ message: 'Reminder time must be in the future (IST)' });
+      }
+    }
+
     await event.save();
+
+    const startDeltaMs = new Date(event.startAt).getTime() - previousStartAtMs;
+    const titleChanged = event.title !== previousTitle;
+
+    if (normalizedPreset === 'none') {
+      await Reminder.deleteMany({ eventId: event._id, userId: req.user._id, isSent: false });
+    } else if (normalizedPreset !== 'keep' && nextRemindAt) {
+      const existingMine = await Reminder.findOne({
+        eventId: event._id,
+        userId: req.user._id,
+        isSent: false,
+      }).sort({ remindAt: 1 });
+      if (existingMine) {
+        existingMine.title = `Reminder: ${event.title}`;
+        existingMine.remindAt = nextRemindAt;
+        await existingMine.save();
+        await Reminder.deleteMany({
+          eventId: event._id,
+          userId: req.user._id,
+          isSent: false,
+          _id: { $ne: existingMine._id },
+        });
+      } else {
+        await Reminder.create({
+          userId: req.user._id,
+          eventId: event._id,
+          title: `Reminder: ${event.title}`,
+          remindAt: nextRemindAt,
+          isSent: false,
+        });
+      }
+    }
+
+    // Keep any untouched unsent reminders synced with updated event title/start time.
+    if (titleChanged || startDeltaMs !== 0) {
+      const unsentReminders = await Reminder.find({ eventId: event._id, isSent: false });
+      const now = new Date();
+      await Promise.all(
+        unsentReminders.map(async (rem) => {
+          let dirty = false;
+          if (titleChanged && rem.title === `Reminder: ${previousTitle}`) {
+            rem.title = `Reminder: ${event.title}`;
+            dirty = true;
+          }
+          if (startDeltaMs !== 0 && !(normalizedPreset !== 'keep' && idsEqual(rem.userId, req.user._id))) {
+            const shifted = new Date(new Date(rem.remindAt).getTime() + startDeltaMs);
+            if (shifted > now) {
+              rem.remindAt = shifted;
+              dirty = true;
+            }
+          }
+          if (dirty) await rem.save();
+        })
+      );
+    }
 
     await logActivity({
       userId: req.user._id,
@@ -385,26 +555,41 @@ const updateScheduleEvent = async (req, res) => {
       entityId: event._id,
     });
 
+    const currentParticipants = (event.participants || []).map((pid) => String(pid));
+    const currentSet = new Set(currentParticipants);
+    const removedParticipants = previousParticipants.filter(
+      (pid) => !currentSet.has(pid) && pid !== String(req.user._id)
+    );
+
     const notifyTargets = new Set();
     if (!idsEqual(event.userId, req.user._id)) {
       notifyTargets.add(String(event.userId));
     }
-    (event.participants || []).forEach((pid) => {
-      if (String(pid) !== String(req.user._id)) notifyTargets.add(String(pid));
+    currentParticipants.forEach((pid) => {
+      if (pid !== String(req.user._id)) notifyTargets.add(pid);
     });
-    await Promise.all(
-      [...notifyTargets].map((uid) =>
+    await Promise.all([
+      ...[...notifyTargets].map((uid) =>
         createNotification({
           userId: uid,
           title: 'Schedule updated',
           message: `${req.user.name} updated "${event.title}"`,
           type: 'SCHEDULE_UPDATED',
         })
-      )
-    );
+      ),
+      ...removedParticipants.map((uid) =>
+        createNotification({
+          userId: uid,
+          title: 'Removed from schedule',
+          message: `${req.user.name} removed you from "${event.title}"`,
+          type: 'SCHEDULE_UPDATED',
+        })
+      ),
+    ]);
 
     const populated = await populateEvent(ScheduleEvent.findById(event._id));
-    return res.json({ event: serializeEvent(populated) });
+    const [enriched] = await attachMyReminders([populated], req.user._id);
+    return res.json({ event: enriched });
   } catch (error) {
     console.error(error);
     return res.status(500).json({ message: 'Unable to update schedule item' });

@@ -1,9 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
+import { AlertTriangle, Bell } from 'lucide-react';
 import api from '../api/axios';
 import { useAuth } from '../context/AuthContext';
-import { isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
+import {
+  formatISTDateTime,
+  formatISTTime,
+  isoToIstLocal,
+  istLocalToIso,
+  toISTDateKey,
+} from '../utils/dateUtils';
 import { roleLabel, userIdOf } from '../utils/taskUi';
 
 const emptyForm = {
@@ -20,7 +27,7 @@ const emptyForm = {
 };
 
 const fieldClass =
-  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm outline-none focus:border-slate-900';
+  'w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none transition focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100';
 
 const buildDefaultWindow = (dateKey) => {
   if (!dateKey) return { startAt: '', endAt: '' };
@@ -48,6 +55,7 @@ const ScheduleEventForm = ({
   event,
   defaultDate,
   prefill = null,
+  existingEvents = [],
   canTogglePrivate = true,
   onSaved,
   onCancel,
@@ -60,6 +68,7 @@ const ScheduleEventForm = ({
 
   const currentUserId = userIdOf(user);
   const isOwner = !event || userIdOf(event.userId) === currentUserId;
+  const activeReminder = event?.myReminder || null;
 
   useEffect(() => {
     api
@@ -82,8 +91,8 @@ const ScheduleEventForm = ({
         location: event.location || '',
         isPrivate: Boolean(event.isPrivate),
         participants: (event.participants || []).map((p) => userIdOf(p)).filter(Boolean),
-        reminderPreset: 'none',
-        customRemindAt: '',
+        reminderPreset: activeReminder ? 'keep' : 'none',
+        customRemindAt: activeReminder ? isoToIstLocal(activeReminder.remindAt) : '',
       });
       return;
     }
@@ -94,10 +103,26 @@ const ScheduleEventForm = ({
       title: prefill?.title || '',
       description: prefill?.description || '',
       eventType: prefill?.eventType || 'MEETING',
-      startAt: defaults.startAt,
-      endAt: defaults.endAt,
+      startAt: prefill?.startAt || defaults.startAt,
+      endAt: prefill?.endAt || defaults.endAt,
     });
-  }, [event, defaultDate, prefill]);
+  }, [event, defaultDate, prefill, activeReminder?._id]);
+
+  const conflicts = useMemo(() => {
+    const startIso = istLocalToIso(form.startAt);
+    const endIso = istLocalToIso(form.endAt);
+    if (!startIso || !endIso) return [];
+    const startMs = new Date(startIso).getTime();
+    const endMs = new Date(endIso).getTime();
+    if (endMs <= startMs) return [];
+
+    return (existingEvents || []).filter((item) => {
+      if (event?._id && String(item._id) === String(event._id)) return false;
+      const itemStart = new Date(item.startAt).getTime();
+      const itemEnd = new Date(item.endAt).getTime();
+      return itemStart < endMs && itemEnd > startMs;
+    });
+  }, [existingEvents, event?._id, form.startAt, form.endAt]);
 
   const updateField = (field) => (changeEvent) => {
     const value = changeEvent.target.type === 'checkbox' ? changeEvent.target.checked : changeEvent.target.value;
@@ -129,6 +154,18 @@ const ScheduleEventForm = ({
     });
   };
 
+  const selectAllParticipants = () => {
+    setForm((current) => ({
+      ...current,
+      participants: otherUsers.map((item) => item.id),
+      isPrivate: otherUsers.length ? false : current.isPrivate,
+    }));
+  };
+
+  const clearParticipants = () => {
+    setForm((current) => ({ ...current, participants: [] }));
+  };
+
   const handleSubmit = async (submitEvent) => {
     submitEvent.preventDefault();
     const startIso = istLocalToIso(form.startAt);
@@ -139,7 +176,7 @@ const ScheduleEventForm = ({
       return;
     }
 
-    if (!event && form.reminderPreset !== 'none') {
+    if (form.reminderPreset !== 'none' && form.reminderPreset !== 'keep') {
       if (form.reminderPreset === 'custom') {
         const customIso = istLocalToIso(form.customRemindAt);
         if (!customIso || new Date(customIso) <= new Date()) {
@@ -179,7 +216,7 @@ const ScheduleEventForm = ({
         await api.post('/schedule', payload);
         toast.success('Schedule item added');
       }
-      onSaved?.();
+      onSaved?.(toISTDateKey(startIso));
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to save schedule item');
     } finally {
@@ -190,16 +227,30 @@ const ScheduleEventForm = ({
   return (
     <form className={compact ? 'space-y-3' : 'space-y-4'} onSubmit={handleSubmit}>
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-slate-700">Title</span>
-        <input value={form.title} onChange={updateField('title')} className={fieldClass} required />
+        <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Title *</span>
+        <input
+          value={form.title}
+          onChange={updateField('title')}
+          placeholder="e.g. Client review call"
+          className={fieldClass}
+          required
+        />
       </label>
+
       <label className="block">
-        <span className="mb-1.5 block text-sm font-medium text-slate-700">Description</span>
-        <textarea value={form.description} onChange={updateField('description')} rows={3} className={fieldClass} />
+        <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Description</span>
+        <textarea
+          value={form.description}
+          onChange={updateField('description')}
+          placeholder="Agenda, notes, or meeting link"
+          rows={2}
+          className={fieldClass}
+        />
       </label>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">Event type</span>
+          <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Event type</span>
           <select value={form.eventType} onChange={updateField('eventType')} className={fieldClass}>
             <option value="MEETING">Meeting</option>
             <option value="CALL">Call</option>
@@ -209,13 +260,19 @@ const ScheduleEventForm = ({
           </select>
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">Location</span>
-          <input value={form.location} onChange={updateField('location')} className={fieldClass} />
+          <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Location</span>
+          <input
+            value={form.location}
+            onChange={updateField('location')}
+            placeholder="Office / Meet / Phone"
+            className={fieldClass}
+          />
         </label>
       </div>
+
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">Start (IST)</span>
+          <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">Start (IST) *</span>
           <input
             type="datetime-local"
             value={form.startAt}
@@ -225,35 +282,85 @@ const ScheduleEventForm = ({
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block text-sm font-medium text-slate-700">End (IST)</span>
-          <input type="datetime-local" value={form.endAt} onChange={updateField('endAt')} className={fieldClass} required />
+          <span className="mb-1 block text-xs font-medium text-slate-700 dark:text-slate-300">End (IST) *</span>
+          <input
+            type="datetime-local"
+            value={form.endAt}
+            onChange={updateField('endAt')}
+            className={fieldClass}
+            required
+          />
         </label>
       </div>
 
+      {conflicts.length > 0 ? (
+        <div className="flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/40 dark:text-amber-200">
+          <AlertTriangle size={14} className="mt-0.5 shrink-0" />
+          <div>
+            <p className="font-medium">Time overlap on your calendar</p>
+            <p className="mt-0.5 text-[11px]">
+              Overlaps with{' '}
+              {conflicts
+                .slice(0, 2)
+                .map((c) => `"${c.title}" (${formatISTTime(c.startAt)}–${formatISTTime(c.endAt)})`)
+                .join(', ')}
+              {conflicts.length > 2 ? ` +${conflicts.length - 2} more` : ''}.
+            </p>
+          </div>
+        </div>
+      ) : null}
+
       {isOwner && otherUsers.length > 0 ? (
-        <fieldset className="rounded-lg border border-slate-200 p-3">
-          <legend className="px-1 text-xs font-medium text-slate-600">
-            {isBoss ? 'Include & notify Employee (optional)' : 'Include & notify Admin (optional)'}
-          </legend>
-          <div className="mt-1 flex flex-wrap gap-3">
+        <fieldset className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">
+              {isBoss ? 'Include & notify Employees (optional)' : 'Include & notify Admin (optional)'}
+            </legend>
+            {isBoss && otherUsers.length > 1 ? (
+              <div className="flex items-center gap-2 text-[11px]">
+                <button
+                  type="button"
+                  onClick={selectAllParticipants}
+                  className="font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  All Employees
+                </button>
+                {form.participants.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={clearParticipants}
+                    className="text-slate-500 hover:underline dark:text-slate-400"
+                  >
+                    Clear ({form.participants.length})
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
+          </div>
+          <div className="mt-2 max-h-32 space-y-1.5 overflow-y-auto pr-1">
             {otherUsers.map((item) => {
               const checked = form.participants.includes(item.id);
               return (
-                <label key={item.id} className="inline-flex items-center gap-2 text-sm text-slate-700">
+                <label
+                  key={item.id}
+                  className="flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-xs text-slate-700 hover:bg-slate-50 dark:text-slate-200 dark:hover:bg-slate-800/60"
+                >
                   <input
                     type="checkbox"
                     checked={checked}
                     onChange={() => toggleParticipant(item.id)}
+                    className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
                   />
-                  <span>
-                    {item.name} · {roleLabel(item.role)}
+                  <span className="truncate font-medium">{item.name}</span>
+                  <span className="shrink-0 text-[11px] text-slate-500 dark:text-slate-400">
+                    · {roleLabel(item.role)}
                   </span>
                 </label>
               );
             })}
           </div>
           {form.participants.length > 0 ? (
-            <p className="mt-1.5 text-xs text-slate-500">
+            <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
               Invited participants see this on their own calendar and receive an alert.
             </p>
           ) : null}
@@ -261,57 +368,74 @@ const ScheduleEventForm = ({
       ) : null}
 
       {canTogglePrivate && !form.participants.length ? (
-        <label className="flex items-center gap-2 text-sm text-slate-700">
-          <input type="checkbox" checked={form.isPrivate} onChange={updateField('isPrivate')} />
+        <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
+          <input
+            type="checkbox"
+            checked={form.isPrivate}
+            onChange={updateField('isPrivate')}
+            className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
+          />
           Private (hidden from shared calendar view)
         </label>
       ) : !canTogglePrivate ? (
-        <p className="text-xs text-slate-500">
-          Editing shared item owned by {event?.userId?.name || 'Employee'}. Visibility can only be changed by its owner.
+        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+          Editing shared item owned by {event?.userId?.name || 'Employee'}. Visibility and invites can only be changed by its owner.
         </p>
       ) : null}
 
-      {!event ? (
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label className="block">
-            <span className="mb-1.5 block text-sm font-medium text-slate-700">Reminder</span>
-            <select value={form.reminderPreset} onChange={updateField('reminderPreset')} className={fieldClass}>
-              <option value="none">None</option>
-              <option value="5m">5 minutes before</option>
-              <option value="15m">15 minutes before</option>
-              <option value="30m">30 minutes before</option>
-              <option value="1h">1 hour before</option>
-              <option value="custom">Custom</option>
-            </select>
-          </label>
-          {form.reminderPreset === 'custom' && (
-            <label className="block">
-              <span className="mb-1.5 block text-sm font-medium text-slate-700">Custom reminder (IST)</span>
-              <input
-                type="datetime-local"
-                value={form.customRemindAt}
-                onChange={updateField('customRemindAt')}
-                className={fieldClass}
-                required
-              />
-            </label>
-          )}
+      <div className="space-y-2 rounded-lg border border-slate-200/80 bg-slate-50/70 p-3 dark:border-slate-700/80 dark:bg-slate-800/40">
+        <div className="flex items-center justify-between gap-2">
+          <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700 dark:text-slate-300">
+            <Bell size={13} /> My reminder
+          </span>
+          {event ? (
+            <Link
+              to={`/reminders?tab=reminders&eventId=${event._id}`}
+              className="text-[11px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+            >
+              Open Reminders
+            </Link>
+          ) : null}
         </div>
-      ) : (
-        <p className="text-xs text-slate-500">
-          Manage reminders for this event in{' '}
-          <Link to="/reminders?tab=reminders" className="text-slate-700 underline">
-            Reminders
-          </Link>
-          .
-        </p>
-      )}
-      <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+        {event && activeReminder ? (
+          <p className="text-[11px] text-slate-600 dark:text-slate-300">
+            Active alert: <span className="font-medium">{formatISTDateTime(activeReminder.remindAt)}</span> IST
+          </p>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <select
+            aria-label="Reminder timing"
+            value={form.reminderPreset}
+            onChange={updateField('reminderPreset')}
+            className={fieldClass}
+          >
+            {event && activeReminder ? <option value="keep">Keep current reminder</option> : null}
+            <option value="none">{event && activeReminder ? 'Remove my reminder' : 'No reminder'}</option>
+            <option value="5m">5 minutes before start</option>
+            <option value="15m">15 minutes before start</option>
+            <option value="30m">30 minutes before start</option>
+            <option value="1h">1 hour before start</option>
+            <option value="custom">Custom date &amp; time</option>
+          </select>
+          {form.reminderPreset === 'custom' ? (
+            <input
+              aria-label="Custom reminder time (IST)"
+              type="datetime-local"
+              value={form.customRemindAt}
+              onChange={updateField('customRemindAt')}
+              className={fieldClass}
+              required
+            />
+          ) : null}
+        </div>
+      </div>
+
+      <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
         {onCancel ? (
           <button
             type="button"
             onClick={onCancel}
-            className="rounded-lg border border-slate-200 px-4 py-2.5 text-sm text-slate-700 hover:bg-slate-50"
+            className="rounded-lg border border-slate-200 px-4 py-2 text-sm font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
           >
             Cancel
           </button>
@@ -319,7 +443,7 @@ const ScheduleEventForm = ({
         <button
           type="submit"
           disabled={saving}
-          className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+          className="rounded-lg bg-slate-900 px-4 py-2 text-sm font-medium text-white transition hover:bg-slate-800 disabled:opacity-60"
         >
           {saving ? 'Saving…' : event ? 'Save changes' : 'Add to schedule'}
         </button>

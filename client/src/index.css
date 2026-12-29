@@ -669,13 +669,30 @@ html.dark .ins-bottom-nav-item-active {
   background: #fff;
 }
 
-.ins-schedule-day-dot {
+.ins-schedule-day-selected .ins-schedule-day-task-dot {
+  background: #fde68a;
+}
+
+.ins-schedule-day-dots {
   position: absolute;
-  bottom: 0.28rem;
+  bottom: 0.24rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.2rem;
+}
+
+.ins-schedule-day-dot {
   height: 0.3rem;
   width: 0.3rem;
   border-radius: 9999px;
   background: #2563eb;
+}
+
+.ins-schedule-day-task-dot {
+  height: 0.3rem;
+  width: 0.3rem;
+  border-radius: 9999px;
+  background: #d97706;
 }
 
 .ins-schedule-timeline-wrap {

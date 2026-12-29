@@ -1,10 +1,20 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { CalendarPlus, Lock, Pencil, Trash2, Users } from 'lucide-react';
+import {
+  AlertTriangle,
+  Bell,
+  BellPlus,
+  CalendarPlus,
+  Lock,
+  Pencil,
+  RefreshCw,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
-import ScheduleEventForm from '../components/ScheduleEventForm';
 import ScheduleEventModal from '../components/ScheduleEventModal';
 import ScheduleMonthCalendar from '../components/ScheduleMonthCalendar';
 import { useAuth } from '../context/AuthContext';
@@ -14,6 +24,7 @@ import {
   formatISTDateTime,
   formatISTTime,
   getIstMinutesFromMidnight,
+  isoToIstLocal,
   monthKeyFromDateKey,
   toISTDateKey,
 } from '../utils/dateUtils';
@@ -25,12 +36,21 @@ const HOUR_HEIGHT = 44;
 
 const typeClass = (eventType) =>
   ({
-    TASK: 'border-l-slate-500 bg-slate-50',
-    MEETING: 'border-l-blue-600 bg-blue-50',
-    CALL: 'border-l-violet-600 bg-violet-50',
-    FOLLOW_UP: 'border-l-amber-600 bg-amber-50',
-    PERSONAL: 'border-l-emerald-600 bg-emerald-50',
-  }[eventType] || 'border-l-slate-500 bg-slate-50');
+    TASK: 'border-l-slate-500 bg-slate-50 dark:border-l-slate-400 dark:bg-slate-800/80',
+    MEETING: 'border-l-blue-600 bg-blue-50 dark:border-l-blue-400 dark:bg-blue-950/55',
+    CALL: 'border-l-violet-600 bg-violet-50 dark:border-l-violet-400 dark:bg-violet-950/55',
+    FOLLOW_UP: 'border-l-amber-600 bg-amber-50 dark:border-l-amber-400 dark:bg-amber-950/55',
+    PERSONAL: 'border-l-emerald-600 bg-emerald-50 dark:border-l-emerald-400 dark:bg-emerald-950/55',
+  }[eventType] || 'border-l-slate-500 bg-slate-50 dark:border-l-slate-400 dark:bg-slate-800/80');
+
+const typeBadgeClass = (eventType) =>
+  ({
+    TASK: 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300',
+    MEETING: 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/70 dark:bg-blue-950/60 dark:text-blue-300',
+    CALL: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/70 dark:bg-violet-950/60 dark:text-violet-300',
+    FOLLOW_UP: 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/70 dark:bg-amber-950/60 dark:text-amber-300',
+    PERSONAL: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/60 dark:text-emerald-300',
+  }[eventType] || 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300');
 
 const typeLabel = (eventType) =>
   ({
@@ -42,6 +62,40 @@ const typeLabel = (eventType) =>
   }[eventType] || eventType);
 
 const isValidDateKey = (value) => /^\d{4}-\d{2}-\d{2}$/.test(String(value || ''));
+
+const buildTaskPrefill = (task, fallbackDate) => {
+  const anchorRaw = task?.startAt || task?.dueAt;
+  const anchorDateKey = anchorRaw ? toISTDateKey(anchorRaw) : fallbackDate;
+  const targetDateKey = isValidDateKey(anchorDateKey) ? anchorDateKey : fallbackDate;
+
+  let startAt = '';
+  let endAt = '';
+
+  if (task?.startAt && task?.dueAt && new Date(task.dueAt) > new Date(task.startAt)) {
+    startAt = isoToIstLocal(task.startAt);
+    endAt = isoToIstLocal(task.dueAt);
+  } else if (task?.dueAt) {
+    const dueMs = new Date(task.dueAt).getTime();
+    const startMs = dueMs - 60 * 60 * 1000;
+    startAt = isoToIstLocal(new Date(startMs).toISOString());
+    endAt = isoToIstLocal(task.dueAt);
+  } else if (task?.startAt) {
+    const startMs = new Date(task.startAt).getTime();
+    startAt = isoToIstLocal(task.startAt);
+    endAt = isoToIstLocal(new Date(startMs + 60 * 60 * 1000).toISOString());
+  }
+
+  return {
+    dateKey: targetDateKey,
+    prefill: {
+      title: task.title,
+      description: task.description || '',
+      eventType: 'TASK',
+      startAt,
+      endAt,
+    },
+  };
+};
 
 const layoutOverlaps = (items) => {
   const sorted = [...items].sort((a, b) => a.startMin - b.startMin || a.endMin - b.endMin);
@@ -79,17 +133,22 @@ const SchedulePage = () => {
   const [bhUsers, setBhUsers] = useState([]);
   const [events, setEvents] = useState([]);
   const [dayTasks, setDayTasks] = useState([]);
+  const [tasksVisible, setTasksVisible] = useState(true);
   const [busyDates, setBusyDates] = useState([]);
+  const [busyTaskDates, setBusyTaskDates] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
   const [prefill, setPrefill] = useState(null);
-  const [desktopFormOpen, setDesktopFormOpen] = useState(false);
   const [selectedEventId, setSelectedEventId] = useState(null);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const currentUserId = userIdOf(user);
   const canAddOwn = view === 'own';
   const otherRoleLabel = isBoss ? 'Employee' : 'Admin';
+  const showTasksSection = isBoss || view === 'own' ? tasksVisible : false;
 
   const syncUrl = (nextDate, nextView) => {
     const params = {};
@@ -122,8 +181,6 @@ const SchedulePage = () => {
     if (nextView !== view) {
       setView(nextView);
       setSelectedEventId(null);
-      setDesktopFormOpen(false);
-      setEditing(null);
     }
   }, [paramDate, paramView]);
 
@@ -134,18 +191,14 @@ const SchedulePage = () => {
       .then(({ data }) => {
         const t = data.task;
         if (t) {
+          const { dateKey: targetDateKey, prefill: taskPrefill } = buildTaskPrefill(t, date);
+          setView('own');
+          setDate(targetDateKey);
+          setMonthKey(monthKeyFromDateKey(targetDateKey));
           setEditing(null);
-          setPrefill({
-            title: t.title,
-            description: t.description || '',
-            eventType: 'TASK',
-          });
-          if (window.matchMedia('(min-width: 1024px)').matches) {
-            setDesktopFormOpen(true);
-          } else {
-            setModalOpen(true);
-          }
-          syncUrl(date, 'own');
+          setPrefill(taskPrefill);
+          setModalOpen(true);
+          syncUrl(targetDateKey, 'own');
         }
       })
       .catch(() => {});
@@ -157,8 +210,10 @@ const SchedulePage = () => {
       if (isBoss && view === 'other' && sharedUserFilter) params.userId = sharedUserFilter;
       const { data } = await api.get('/schedule', { params });
       setBusyDates(data.busyDates || []);
+      setBusyTaskDates(data.busyTaskDates || []);
     } catch {
       setBusyDates([]);
+      setBusyTaskDates([]);
     }
   };
 
@@ -171,10 +226,9 @@ const SchedulePage = () => {
       const loaded = data.events || [];
       setEvents(loaded);
       setDayTasks(data.tasks || []);
+      setTasksVisible(data.tasksVisible !== false);
       setSelectedEventId((current) =>
-        current && loaded.some((item) => item._id === current)
-          ? current
-          : loaded[0]?._id || null
+        current && loaded.some((item) => item._id === current) ? current : loaded[0]?._id || null
       );
     } catch (error) {
       if (!silent) {
@@ -186,7 +240,12 @@ const SchedulePage = () => {
   };
 
   const refreshAll = async ({ silent = false } = {}) => {
-    await Promise.all([loadMonthMarkers(), loadDayEvents({ silent })]);
+    if (!silent) setRefreshing(true);
+    try {
+      await Promise.all([loadMonthMarkers(), loadDayEvents({ silent })]);
+    } finally {
+      if (!silent) setRefreshing(false);
+    }
   };
 
   useEffect(() => {
@@ -214,42 +273,49 @@ const SchedulePage = () => {
     [events, typeFilter]
   );
 
-  const handleDelete = async (event) => {
-    if (!window.confirm(`Delete "${event.title}"?`)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget?._id) return;
+    setDeleting(true);
     try {
-      await api.delete(`/schedule/${event._id}`);
+      await api.delete(`/schedule/${deleteTarget._id}`);
       toast.success('Schedule item deleted');
       setSelectedEventId(null);
+      setDeleteTarget(null);
       emitSync();
       await refreshAll({ silent: true });
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to delete schedule item');
+    } finally {
+      setDeleting(false);
     }
   };
 
   const openCreate = (taskPrefill = null) => {
     setEditing(null);
     setPrefill(taskPrefill);
-    if (window.matchMedia('(min-width: 1024px)').matches) {
-      setDesktopFormOpen(true);
-    } else {
-      setModalOpen(true);
-    }
+    setModalOpen(true);
+  };
+
+  const openCreateForTask = (task) => {
+    const { dateKey: targetDateKey, prefill: taskPrefill } = buildTaskPrefill(task, date);
+    setView('own');
+    setDate(targetDateKey);
+    setMonthKey(monthKeyFromDateKey(targetDateKey));
+    setEditing(null);
+    setPrefill(taskPrefill);
+    setModalOpen(true);
+    syncUrl(targetDateKey, 'own');
   };
 
   const openEdit = (event) => {
     setEditing(event);
     setPrefill(null);
     setSelectedEventId(event._id);
-    if (window.matchMedia('(min-width: 1024px)').matches) {
-      setDesktopFormOpen(true);
-    } else {
-      setModalOpen(true);
-    }
+    setModalOpen(true);
   };
 
-  const closeDesktopForm = () => {
-    setDesktopFormOpen(false);
+  const closeModal = () => {
+    setModalOpen(false);
     setEditing(null);
     setPrefill(null);
   };
@@ -258,9 +324,6 @@ const SchedulePage = () => {
     setDate(nextDate);
     setMonthKey(monthKeyFromDateKey(nextDate));
     setSelectedEventId(null);
-    setDesktopFormOpen(false);
-    setEditing(null);
-    setPrefill(null);
     syncUrl(nextDate, view);
   };
 
@@ -272,9 +335,6 @@ const SchedulePage = () => {
     const nextDate = `${nextMonth}-${String(safeDay).padStart(2, '0')}`;
     setDate(nextDate);
     setSelectedEventId(null);
-    setDesktopFormOpen(false);
-    setEditing(null);
-    setPrefill(null);
     syncUrl(nextDate, view);
   };
 
@@ -283,9 +343,6 @@ const SchedulePage = () => {
     setTypeFilter('ALL');
     setSharedUserFilter('');
     setSelectedEventId(null);
-    setDesktopFormOpen(false);
-    setEditing(null);
-    setPrefill(null);
     syncUrl(date, nextView);
   };
 
@@ -303,11 +360,11 @@ const SchedulePage = () => {
     const raw = filteredEvents.map((event) => {
       const startMin = getIstMinutesFromMidnight(event.startAt);
       const endMinRaw = getIstMinutesFromMidnight(event.endAt);
-      const endMin = endMinRaw > startMin ? endMinRaw : Math.min(startMin + 30, 24 * 60);
       const eventStartDate = toISTDateKey(event.startAt);
       const eventEndDate = toISTDateKey(event.endAt);
       const effectiveStart = eventStartDate < date ? 0 : startMin;
-      const effectiveEnd = eventEndDate > date ? 24 * 60 : Math.max(endMin, effectiveStart + 30);
+      const effectiveEnd =
+        eventEndDate > date ? 24 * 60 : Math.min(24 * 60, Math.max(endMinRaw, effectiveStart + 30));
 
       startBound = Math.min(startBound, Math.floor(effectiveStart / 60) * 60);
       endBound = Math.max(endBound, Math.ceil(effectiveEnd / 60) * 60);
@@ -325,7 +382,7 @@ const SchedulePage = () => {
 
     const laidOut = layoutOverlaps(raw).map((item) => {
       const top = ((item.startMin - startBound) / 60) * HOUR_HEIGHT;
-      const height = Math.max(((item.endMin - item.startMin) / 60) * HOUR_HEIGHT, 28);
+      const height = Math.max(((item.endMin - item.startMin) / 60) * HOUR_HEIGHT, 30);
       return {
         event: item.event,
         top,
@@ -344,37 +401,59 @@ const SchedulePage = () => {
     };
   }, [filteredEvents, date]);
 
-  const showFormOnDesktop = desktopFormOpen && (canAddOwn || Boolean(editing));
+  const tasksSubtitle =
+    view === 'other'
+      ? 'Active Employee tasks due or starting on this day.'
+      : isBoss
+        ? 'Active team & personal tasks due or starting on this day.'
+        : 'Your active tasks due or starting on this day.';
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-lg font-semibold tracking-tight text-slate-900">Schedule</h1>
-          <p className="mt-0.5 hidden max-w-lg text-xs text-slate-500 sm:block">
-            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared = non-private {otherRoleLabel} items
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Schedule</h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared view shows non-private {otherRoleLabel} items
           </p>
         </div>
-        {canAddOwn && (
+        <div className="flex items-center gap-2">
+          <span className="hidden items-center gap-1.5 text-xs text-emerald-600 sm:inline-flex dark:text-emerald-400">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Live synced
+          </span>
           <button
             type="button"
-            onClick={() => openCreate()}
-            className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800 sm:text-sm"
+            onClick={() => refreshAll({ silent: false })}
+            disabled={refreshing}
+            aria-label="Refresh schedule"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            <CalendarPlus size={15} />
-            Add item
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
           </button>
-        )}
+          {canAddOwn ? (
+            <button
+              type="button"
+              onClick={() => openCreate()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:text-sm"
+            >
+              <CalendarPlus size={15} />
+              Add item
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] xl:grid-cols-[minmax(0,24rem)_minmax(0,1fr)] lg:items-start">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start xl:grid-cols-[minmax(0,23.5rem)_minmax(0,1fr)]">
         <section className="page-card p-4 lg:sticky lg:top-4 lg:self-start">
-          <div className="mb-2 flex flex-wrap gap-1.5">
+          <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900/70">
             <button
               type="button"
               onClick={() => handleViewChange('own')}
-              className={`rounded-md border px-2 py-1 text-xs ${
-                view === 'own' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                view === 'own'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               My calendar
@@ -382,8 +461,10 @@ const SchedulePage = () => {
             <button
               type="button"
               onClick={() => handleViewChange('other')}
-              className={`rounded-md border px-2 py-1 text-xs ${
-                view === 'other' ? 'border-slate-900 bg-slate-900 text-white' : 'border-slate-200 text-slate-700'
+              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+                view === 'other'
+                  ? 'bg-slate-900 text-white shadow-sm'
+                  : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
               {otherRoleLabel} shared
@@ -394,57 +475,45 @@ const SchedulePage = () => {
             monthKey={monthKey}
             selectedDate={date}
             busyDates={busyDates}
+            busyTaskDates={showTasksSection ? busyTaskDates : []}
             onMonthChange={handleMonthChange}
             onSelectDate={handleSelectDate}
           />
 
-          <p className="mt-2 text-[10px] leading-snug text-slate-500">
-            <span className="font-medium text-slate-700">{busyDates.length}</span> busy day(s) · blue dot = has events
-          </p>
+          <div className="mt-3 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-slate-100 pt-2.5 text-[11px] text-slate-500 dark:border-slate-800 dark:text-slate-400">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-full bg-blue-600" />
+              <strong className="font-medium text-slate-700 dark:text-slate-200">{busyDates.length}</strong> event day(s)
+            </span>
+            {showTasksSection ? (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-600" />
+                <strong className="font-medium text-slate-700 dark:text-slate-200">{busyTaskDates.length}</strong> task day(s)
+              </span>
+            ) : null}
+          </div>
         </section>
 
-        <section className="space-y-3 min-w-0">
-          {showFormOnDesktop ? (
-            <div className="page-card hidden p-4 lg:block">
-              <PanelHeader
-                title={editing ? 'Edit schedule item' : 'New schedule item'}
-                subtitle={`${formatISTDate(date)} · IST`}
-                onClose={closeDesktopForm}
-              />
-              <div className="mt-4">
-                <ScheduleEventForm
-                  event={editing}
-                  defaultDate={date}
-                  prefill={prefill}
-                  canTogglePrivate={canTogglePrivateForForm}
-                  onSaved={async () => {
-                    closeDesktopForm();
-                    emitSync();
-                    await refreshAll({ silent: true });
-                  }}
-                  onCancel={closeDesktopForm}
-                />
-              </div>
-            </div>
-          ) : null}
-
-          <div className={`page-card p-3 sm:p-4 ${showFormOnDesktop ? 'lg:hidden' : ''}`}>
+        <section className="min-w-0 space-y-4">
+          <div className="page-card p-4">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
-              <PanelHeader
-                title={formatISTDate(date)}
-                subtitle={
-                  view === 'own'
+              <div>
+                <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                  {formatISTDate(date)}
+                </h2>
+                <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                  {view === 'own'
                     ? `Your day timeline (${formatHourLabel(timelineStart)} – ${formatHourLabel(timelineEnd)} IST)`
-                    : `${otherRoleLabel} shared items · ${isBoss ? 'you can edit or delete shared items' : 'read-only'}`
-                }
-              />
+                    : `${otherRoleLabel} shared items · ${isBoss ? 'you can edit or delete non-private items' : 'read-only'}`}
+                </p>
+              </div>
               <div className="flex flex-wrap gap-2">
-                {isBoss && view === 'other' && bhUsers.length > 1 ? (
+                {isBoss && view === 'other' && bhUsers.length > 0 ? (
                   <select
                     aria-label="Filter shared calendar by Employee"
                     value={sharedUserFilter}
                     onChange={(event) => setSharedUserFilter(event.target.value)}
-                    className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-slate-900"
+                    className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
                     <option value="">All Employees</option>
                     {bhUsers.map((item) => (
@@ -458,7 +527,7 @@ const SchedulePage = () => {
                   aria-label="Filter by event type"
                   value={typeFilter}
                   onChange={(event) => setTypeFilter(event.target.value)}
-                  className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-slate-900"
+                  className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                 >
                   <option value="ALL">All types</option>
                   <option value="MEETING">Meetings</option>
@@ -471,7 +540,7 @@ const SchedulePage = () => {
             </div>
 
             {loading ? (
-              <p className="mt-4 text-sm text-slate-500">Loading day agenda…</p>
+              <p className="mt-4 text-sm text-slate-500 dark:text-slate-400">Loading day agenda…</p>
             ) : filteredEvents.length === 0 ? (
               <EmptyDayState
                 canManage={canAddOwn}
@@ -480,7 +549,7 @@ const SchedulePage = () => {
                 onAdd={() => openCreate()}
               />
             ) : (
-              <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,290px)]">
+              <div className="mt-4 grid gap-4 xl:grid-cols-[minmax(0,1fr)_minmax(0,310px)]">
                 <div className="ins-schedule-timeline-wrap overflow-auto">
                   <div className="ins-schedule-timeline pt-2" style={{ height: timelineHeight + 24 }}>
                     {timelineHours.map((minute) => (
@@ -496,13 +565,14 @@ const SchedulePage = () => {
                     {positionedEvents.map(({ event, top, height, col, totalCols }) => {
                       const widthPercent = 100 / totalCols;
                       const leftPercent = col * widthPercent;
+                      const isSelected = selectedEventId === event._id;
                       return (
                         <button
                           key={event._id}
                           type="button"
                           onClick={() => setSelectedEventId(event._id)}
-                          className={`ins-schedule-event-block border-l-4 ${typeClass(event.eventType)} ${
-                            selectedEventId === event._id ? 'ring-2 ring-slate-900' : ''
+                          className={`ins-schedule-event-block border-l-4 transition ${typeClass(event.eventType)} ${
+                            isSelected ? 'ring-2 ring-blue-600 dark:ring-blue-400' : ''
                           }`}
                           style={{
                             top: top + 8,
@@ -512,8 +582,10 @@ const SchedulePage = () => {
                             right: 'auto',
                           }}
                         >
-                          <p className="truncate text-xs font-semibold text-slate-900">{event.title}</p>
-                          <p className="truncate text-[11px] text-slate-600">
+                          <p className="truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                            {event.title}
+                          </p>
+                          <p className="truncate text-[11px] text-slate-600 dark:text-slate-300">
                             {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
                           </p>
                         </button>
@@ -527,67 +599,102 @@ const SchedulePage = () => {
                     const isSelected = selectedEventId === event._id;
                     const ownerId = userIdOf(event.userId);
                     const invitedByOther = ownerId && ownerId !== currentUserId && view === 'own';
-                    const participantNames = (event.participants || [])
-                      .map((p) => p.name)
-                      .filter(Boolean);
+                    const participantNames = (event.participants || []).map((p) => p.name).filter(Boolean);
+                    const myReminder = event.myReminder || null;
 
                     return (
                       <article
                         key={event._id}
-                        className={`rounded-lg border p-3 transition ${
-                          isSelected ? 'border-slate-900 bg-slate-50' : 'border-slate-200 bg-white'
+                        className={`rounded-xl border p-3.5 transition ${
+                          isSelected
+                            ? 'border-blue-500/70 bg-blue-50/40 dark:border-blue-500/60 dark:bg-blue-950/20'
+                            : 'border-slate-200 bg-white dark:border-slate-800 dark:bg-slate-900/60'
                         }`}
                       >
                         <button type="button" className="w-full text-left" onClick={() => setSelectedEventId(event._id)}>
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm font-semibold text-slate-900">{event.title}</h3>
-                            <span className="rounded border border-slate-200 px-1.5 py-0.5 text-[10px] uppercase tracking-wide text-slate-600">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                              {event.title}
+                            </h3>
+                            <span
+                              className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${typeBadgeClass(
+                                event.eventType
+                              )}`}
+                            >
                               {typeLabel(event.eventType)}
                             </span>
+                            {invitedByOther ? (
+                              <span className="rounded-md border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800/70 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                Invited
+                              </span>
+                            ) : null}
                             {event.isPrivate ? (
-                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-500">
+                              <span className="inline-flex items-center gap-1 text-[10px] text-slate-500 dark:text-slate-400">
                                 <Lock size={11} /> Private
                               </span>
                             ) : null}
                           </div>
-                          <p className="mt-1 text-xs text-slate-500">
+
+                          <p className="mt-1.5 text-xs text-slate-600 dark:text-slate-300">
                             {formatISTTime(event.startAt)} – {formatISTTime(event.endAt)}
                             {event.location ? ` · ${event.location}` : ''}
-                            {(view === 'other' || invitedByOther) && event.userId?.name
-                              ? ` · By ${event.userId.name}`
-                              : ''}
                           </p>
+
+                          {(view === 'other' || invitedByOther) && event.userId?.name ? (
+                            <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              Created by <span className="font-medium text-slate-700 dark:text-slate-200">{event.userId.name}</span>
+                            </p>
+                          ) : null}
+
                           {participantNames.length > 0 ? (
-                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-600">
+                            <p className="mt-1 inline-flex items-center gap-1 text-[11px] text-slate-600 dark:text-slate-300">
                               <Users size={11} /> With: {participantNames.join(', ')}
                             </p>
                           ) : null}
+
+                          {myReminder ? (
+                            <p className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/40 dark:text-emerald-300">
+                              <Bell size={11} />
+                              Reminder: {formatISTDateTime(myReminder.remindAt)}
+                            </p>
+                          ) : null}
+
                           {event.description ? (
-                            <p className={`mt-2 text-xs text-slate-600 ${isSelected ? '' : 'line-clamp-2'}`}>
+                            <p className={`mt-2 text-xs text-slate-600 dark:text-slate-300 ${isSelected ? '' : 'line-clamp-2'}`}>
                               {event.description}
                             </p>
                           ) : null}
                         </button>
-                        {canManage(event) ? (
-                          <div className="mt-3 flex gap-2">
+
+                        <div className="mt-3 flex flex-wrap gap-2">
+                          {canManage(event) ? (
                             <button
                               type="button"
                               onClick={() => openEdit(event)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-slate-700 hover:bg-slate-50"
+                              className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                             >
                               <Pencil size={12} />
                               Edit
                             </button>
+                          ) : null}
+                          <Link
+                            to={`/reminders?tab=reminders&eventId=${event._id}`}
+                            className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            <BellPlus size={12} />
+                            {myReminder ? 'Reminders' : 'Remind'}
+                          </Link>
+                          {canManage(event) ? (
                             <button
                               type="button"
-                              onClick={() => handleDelete(event)}
-                              className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs text-red-700 hover:bg-red-50"
+                              onClick={() => setDeleteTarget(event)}
+                              className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-2.5 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
                             >
                               <Trash2 size={12} />
                               Delete
                             </button>
-                          </div>
-                        ) : null}
+                          ) : null}
+                        </div>
                       </article>
                     );
                   })}
@@ -596,75 +703,74 @@ const SchedulePage = () => {
             )}
           </div>
 
-          <div className="page-card p-3 sm:p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <h2 className="text-sm font-semibold text-slate-900">
-                  Tasks scheduled or due ({formatISTDate(date)})
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Tasks linked to this date from Tasks &amp; assignments.
-                </p>
+          {showTasksSection ? (
+            <div className="page-card p-4">
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                    Tasks scheduled or due ({formatISTDate(date)})
+                  </h2>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">{tasksSubtitle}</p>
+                </div>
+                <Link
+                  to="/tasks"
+                  className="shrink-0 text-xs font-medium text-blue-600 hover:underline dark:text-blue-400"
+                >
+                  Open tasks
+                </Link>
               </div>
-              <Link to="/tasks" className="text-xs font-medium text-slate-700 underline">
-                Open tasks
-              </Link>
-            </div>
 
-            {dayTasks.length === 0 ? (
-              <p className="mt-3 text-xs text-slate-500">No tasks due or starting on this day.</p>
-            ) : (
-              <div className="mt-3 space-y-2">
-                {dayTasks.map((task) => (
-                  <div
-                    key={task._id}
-                    className="flex flex-col gap-2 rounded-lg border border-slate-100 p-3 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link to={`/tasks/${task._id}`} className="text-sm font-medium text-slate-900 hover:underline">
-                          {task.title}
-                        </Link>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] ${priorityClass(task.priority)}`}>
-                          {task.priority}
-                        </span>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] ${displayStatusClass(task)}`}>
-                          {displayTaskStatus(task)}
-                        </span>
+              {dayTasks.length === 0 ? (
+                <p className="mt-3 text-xs text-slate-500 dark:text-slate-400">
+                  No active tasks due or starting on this day.
+                </p>
+              ) : (
+                <div className="mt-3 space-y-2">
+                  {dayTasks.map((task) => (
+                    <div
+                      key={task._id}
+                      className="flex flex-col gap-2 rounded-xl border border-slate-100 bg-slate-50/50 p-3 sm:flex-row sm:items-center sm:justify-between dark:border-slate-800 dark:bg-slate-900/50"
+                    >
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Link
+                            to={`/tasks/${task._id}`}
+                            className="text-sm font-medium text-slate-900 hover:underline dark:text-slate-100"
+                          >
+                            {task.title}
+                          </Link>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] ${priorityClass(task.priority)}`}>
+                            {task.priority}
+                          </span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] ${displayStatusClass(task)}`}>
+                            {displayTaskStatus(task)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                          {task.assignedTo?.name || '—'} · Due {formatISTDateTime(task.dueAt)}
+                        </p>
                       </div>
-                      <p className="mt-1 text-xs text-slate-500">
-                        {task.assignedTo?.name || '—'} · Due {formatISTDateTime(task.dueAt)}
-                      </p>
-                    </div>
-                    <div className="flex shrink-0 gap-2">
-                      {canAddOwn ? (
+                      <div className="flex shrink-0 gap-2">
                         <button
                           type="button"
-                          onClick={() => {
-                            handleViewChange('own');
-                            openCreate({
-                              title: task.title,
-                              description: task.description || '',
-                              eventType: 'TASK',
-                            });
-                          }}
-                          className="rounded-md border border-slate-200 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                          onClick={() => openCreateForTask(task)}
+                          className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
                         >
                           Block time
                         </button>
-                      ) : null}
-                      <Link
-                        to={`/tasks/${task._id}`}
-                        className="rounded-md border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-100"
-                      >
-                        Open
-                      </Link>
+                        <Link
+                          to={`/tasks/${task._id}`}
+                          className="rounded-lg border border-slate-200 bg-slate-100 px-2.5 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-200/70 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                        >
+                          Open
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          ) : null}
         </section>
       </div>
 
@@ -673,44 +779,87 @@ const SchedulePage = () => {
         event={editing}
         defaultDate={date}
         prefill={prefill}
+        existingEvents={view === 'own' ? events : []}
         canTogglePrivate={canTogglePrivateForForm}
-        onClose={() => {
-          setModalOpen(false);
-          setEditing(null);
-          setPrefill(null);
-        }}
-        onSaved={async () => {
-          setModalOpen(false);
-          setEditing(null);
-          setPrefill(null);
+        onClose={closeModal}
+        onSaved={async (savedDateKey) => {
+          closeModal();
+          if (savedDateKey && isValidDateKey(savedDateKey) && savedDateKey !== date) {
+            setDate(savedDateKey);
+            setMonthKey(monthKeyFromDateKey(savedDateKey));
+            syncUrl(savedDateKey, view);
+          }
           emitSync();
           await refreshAll({ silent: true });
         }}
       />
+
+      {deleteTarget ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete schedule item"
+          onClick={(clickEvent) => {
+            if (clickEvent.target === clickEvent.currentTarget && !deleting) setDeleteTarget(null);
+          }}
+        >
+          <div className="ins-modal-panel max-w-md rounded-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Delete schedule item?
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    <span className="font-medium">&ldquo;{deleteTarget.title}&rdquo;</span> and any linked reminders will be permanently removed.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Close"
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDelete}
+                className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 };
 
-const PanelHeader = ({ title, subtitle, onClose }) => (
-  <div className="flex items-start justify-between gap-3">
-    <div>
-      <h2 className="text-base font-semibold text-slate-900">{title}</h2>
-      {subtitle ? <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p> : null}
-    </div>
-    {onClose ? (
-      <button type="button" onClick={onClose} className="text-sm text-slate-600 underline">
-        Back to agenda
-      </button>
-    ) : null}
-  </div>
-);
-
 const EmptyDayState = ({ canManage, hasTypeFilter, onClearFilter, onAdd }) => (
-  <div className="mt-3 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-3 py-6 text-center">
-    <p className="text-sm font-medium text-slate-800">
+  <div className="mt-4 rounded-xl border border-dashed border-slate-200 bg-slate-50 px-4 py-8 text-center dark:border-slate-700 dark:bg-slate-900/50">
+    <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
       {hasTypeFilter ? 'No matching items for this filter' : 'No calendar items on this day'}
     </p>
-    <p className="mt-0.5 text-xs text-slate-500">
+    <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
       {hasTypeFilter
         ? 'Switch back to all types to view the full agenda.'
         : canManage
@@ -721,7 +870,7 @@ const EmptyDayState = ({ canManage, hasTypeFilter, onClearFilter, onAdd }) => (
       <button
         type="button"
         onClick={onClearFilter}
-        className="mt-3 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+        className="mt-3 rounded-lg border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200"
       >
         Show all types
       </button>
@@ -729,7 +878,7 @@ const EmptyDayState = ({ canManage, hasTypeFilter, onClearFilter, onAdd }) => (
       <button
         type="button"
         onClick={onAdd}
-        className="mt-3 rounded-lg bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 sm:text-sm"
+        className="mt-3 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 sm:text-sm"
       >
         Add schedule item
       </button>
