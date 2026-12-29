@@ -28,7 +28,13 @@ const updateProfile = async (req, res) => {
     if (email !== undefined) {
       const nextEmail = String(email).toLowerCase().trim();
       if (!nextEmail) {
-        return res.status(400).json({ message: 'Email is required' });
+        return res.status(400).json({ message: 'Email / Login ID is required' });
+      }
+      const isValidAdminLogin =
+        req.user.role === 'BOSS' && /^[^\s@]+@[^\s@]+$/.test(nextEmail);
+      const isValidEmail = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(nextEmail);
+      if (!isValidEmail && !isValidAdminLogin) {
+        return res.status(400).json({ message: 'Enter a valid email address' });
       }
       const existing = await User.findOne({ email: nextEmail, _id: { $ne: req.user._id } });
       if (existing) {
@@ -38,19 +44,20 @@ const updateProfile = async (req, res) => {
     }
 
     if (notificationPrefs && typeof notificationPrefs === 'object') {
+      const currentPrefs = req.user.notificationPrefs || {};
       req.user.notificationPrefs = {
         taskAlerts:
           notificationPrefs.taskAlerts !== undefined
             ? Boolean(notificationPrefs.taskAlerts)
-            : req.user.notificationPrefs.taskAlerts,
+            : currentPrefs.taskAlerts !== false,
         meetingAlerts:
           notificationPrefs.meetingAlerts !== undefined
             ? Boolean(notificationPrefs.meetingAlerts)
-            : req.user.notificationPrefs.meetingAlerts,
+            : currentPrefs.meetingAlerts !== false,
         dailyReportReminder:
           notificationPrefs.dailyReportReminder !== undefined
             ? Boolean(notificationPrefs.dailyReportReminder)
-            : req.user.notificationPrefs.dailyReportReminder,
+            : currentPrefs.dailyReportReminder !== false,
       };
     }
 
@@ -77,6 +84,10 @@ const updatePassword = async (req, res) => {
     const matches = await bcrypt.compare(currentPassword, req.user.passwordHash);
     if (!matches) {
       return res.status(400).json({ message: 'Current password is incorrect' });
+    }
+
+    if (String(newPassword) === String(currentPassword)) {
+      return res.status(400).json({ message: 'New password must be different from your current password' });
     }
 
     req.user.passwordHash = await bcrypt.hash(newPassword, 10);

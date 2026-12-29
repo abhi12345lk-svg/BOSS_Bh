@@ -99,6 +99,18 @@ const AppLayout = () => {
   }, [isDark]);
 
   useEffect(() => {
+    const syncTheme = (event) => {
+      if (event?.detail === 'dark' || event?.detail === 'light') {
+        setIsDark(event.detail === 'dark');
+      } else {
+        setIsDark(readStoredTheme());
+      }
+    };
+    window.addEventListener('workdesk:theme', syncTheme);
+    return () => window.removeEventListener('workdesk:theme', syncTheme);
+  }, []);
+
+  useEffect(() => {
     try {
       localStorage.setItem('workdesk_sidebar_collapsed', collapsed ? '1' : '0');
     } catch {
