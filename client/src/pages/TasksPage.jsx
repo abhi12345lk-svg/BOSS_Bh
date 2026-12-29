@@ -48,8 +48,10 @@ const TasksPage = () => {
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
   const [editingTask, setEditingTask] = useState(null);
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(() => searchParams.get('search') || '');
+  const [debouncedSearch, setDebouncedSearch] = useState(() =>
+    (searchParams.get('search') || '').trim()
+  );
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
 
@@ -60,7 +62,13 @@ const TasksPage = () => {
   const rawPriority = (searchParams.get('priority') || '').toUpperCase();
   const priorityFilter = ['HIGH', 'MEDIUM', 'LOW'].includes(rawPriority) ? rawPriority : '';
   const assigneeFilter = isBoss ? searchParams.get('assignedTo') || '' : '';
+  const paramSearch = searchParams.get('search') || '';
   const activeTab = rawView && allowedIds.has(rawView) ? rawView : defaultTab;
+
+  useEffect(() => {
+    setSearch(paramSearch);
+    setDebouncedSearch(paramSearch.trim());
+  }, [paramSearch]);
 
   useEffect(() => {
     const timer = setTimeout(() => {

@@ -3,7 +3,7 @@ const ScheduleEvent = require('../models/ScheduleEvent');
 const DailyReport = require('../models/DailyReport');
 const Reminder = require('../models/Reminder');
 const User = require('../models/User');
-const { getIstDayBounds } = require('../utils/dateRange');
+const { getIstDateKey, getIstDayBounds } = require('../utils/dateRange');
 const {
   COMPLETED_STATUSES,
   FINISHED_STATUSES,
@@ -105,6 +105,61 @@ const getDashboard = async (req, res) => {
 
     const todayMeetings = todaySchedule.filter((event) => event.eventType === 'MEETING');
 
+    // Compute real 7-day IST task activity (created vs completed/reviewed)
+    const dayKeys = [];
+    for (let offset = 6; offset >= 0; offset -= 1) {
+      const d = new Date(now.getTime() - offset * 24 * 60 * 60 * 1000);
+      dayKeys.push(getIstDateKey(d));
+    }
+    const windowStart = getIstDayBounds(dayKeys[0]).start;
+    const windowEnd = end;
+    const scopeFilter =
+      req.user.role === 'BOSS'
+        ? {
+            isArchived: { $ne: true },
+            $or: [{ assignedBy: userId }, { assignedTo: userId }],
+            $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+          }
+        : assignedToMe;
+
+    const [createdDocs, completedDocs] = await Promise.all([
+      Task.find({
+        ...scopeFilter,
+        createdAt: { $gte: windowStart, $lte: windowEnd },
+      }).select('createdAt'),
+      Task.find({
+        ...scopeFilter,
+        status: { $in: ['COMPLETED', 'REVIEWED'] },
+        completedAt: { $gte: windowStart, $lte: windowEnd },
+      }).select('completedAt'),
+    ]);
+
+    const createdByDay = new Map();
+    const completedByDay = new Map();
+    createdDocs.forEach((doc) => {
+      const k = getIstDateKey(doc.createdAt);
+      createdByDay.set(k, (createdByDay.get(k) || 0) + 1);
+    });
+    completedDocs.forEach((doc) => {
+      if (!doc.completedAt) return;
+      const k = getIstDateKey(doc.completedAt);
+      completedByDay.set(k, (completedByDay.get(k) || 0) + 1);
+    });
+
+    const activity7Days = dayKeys.map((key) => {
+      const label = new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        day: '2-digit',
+        month: 'short',
+      }).format(new Date(`${key}T12:00:00.000+05:30`));
+      return {
+        dateKey: key,
+        label,
+        created: createdByDay.get(key) || 0,
+        completed: completedByDay.get(key) || 0,
+      };
+    });
+
     const payload = {
       todayKey,
       todayTasks: todayTasks.map((task) => serializeTask(task, now)),
@@ -119,6 +174,7 @@ const getDashboard = async (req, res) => {
         COMPLETED: awaitingApprovalCount,
         REVIEWED: completedTasksCount,
       },
+      activity7Days,
       todaySchedule,
       todayMeetings,
       todayReportStatus: todayReport ? 'submitted' : 'pending',

@@ -89,66 +89,77 @@ const DashboardDailySummary = ({ onSaved }) => {
   };
 
   if (loading) {
-    return <p className="text-sm text-slate-500">Loading daily summary…</p>;
+    return (
+      <div className="page-card flex h-full items-center justify-center p-5">
+        <p className="text-sm text-slate-500 dark:text-slate-400">Loading daily summary…</p>
+      </div>
+    );
   }
 
   const hasReport = Boolean(report);
   const comments = report?.bossComments || [];
 
   return (
-    <form className="page-card space-y-4 p-4 sm:p-5" onSubmit={handleSubmit}>
+    <form className="page-card flex h-full flex-col justify-between space-y-3 p-5" onSubmit={handleSubmit}>
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div>
-          <h2 className="text-sm font-semibold text-slate-900">Today’s work summary</h2>
-          <p className="mt-1 text-xs text-slate-500">
-            IST date {todayKey} · shared with Admin (separate from task status).
+          <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Today’s work summary</h2>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            IST {todayKey} · shared with Admin
           </p>
         </div>
         <span
-          className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${
+          className={`rounded-full border px-2.5 py-0.5 text-[11px] font-semibold ${
             hasReport
-              ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
-              : 'border-amber-200 bg-amber-50 text-amber-700'
+              ? 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300'
+              : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
           }`}
         >
           {hasReport ? 'Submitted' : 'Pending'}
         </span>
       </div>
 
-      <div className="grid gap-3 sm:grid-cols-2">
+      <div className="grid gap-2.5 sm:grid-cols-2">
         {[
           ['completedWork', 'Completed work'],
           ['pendingWork', 'Pending work'],
           ['blockers', 'Blockers'],
-          ['tomorrowPlan', 'Next working day plan'],
+          ['tomorrowPlan', 'Next day plan'],
         ].map(([field, label]) => (
           <label key={field} className="block">
-            <span className="mb-1 block text-xs font-medium text-slate-700">{label}</span>
+            <span className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">{label}</span>
             <textarea
               value={form[field]}
               onChange={updateField(field)}
               rows={2}
-              className="ins-field min-h-[3.75rem] resize-y text-sm"
+              className="ins-field min-h-[3.25rem] resize-y text-xs"
             />
           </label>
         ))}
       </div>
 
       {report?.updatedAt ? (
-        <p className="text-xs text-slate-400">Last updated {formatISTDateTime(report.updatedAt)}</p>
+        <p className="text-[11px] text-slate-400 dark:text-slate-500">
+          Last updated {formatISTDateTime(report.updatedAt)}
+        </p>
       ) : null}
 
-      <button type="submit" disabled={saving} className="ins-btn-primary ins-touch-btn max-w-xs text-sm disabled:opacity-60">
+      <button type="submit" disabled={saving} className="ins-btn-primary ins-touch-btn w-full text-xs disabled:opacity-60">
         {saving ? 'Saving…' : hasReport ? 'Update summary' : 'Submit summary'}
       </button>
 
       {comments.length > 0 ? (
-        <div className="space-y-2 border-t border-slate-100 pt-3">
-          <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Admin feedback</p>
+        <div className="space-y-2 border-t border-slate-100 pt-3 dark:border-slate-800">
+          <p className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+            Admin feedback
+          </p>
           {comments.map((item) => (
-            <div key={item._id} className="rounded-lg border border-slate-100 bg-slate-50 p-3">
-              <p className="text-sm text-slate-700">{item.comment}</p>
-              <p className="mt-1 text-xs text-slate-500">
+            <div
+              key={item._id}
+              className="rounded-xl border border-slate-100 bg-slate-50 p-2.5 dark:border-slate-800 dark:bg-slate-800/60"
+            >
+              <p className="text-xs text-slate-700 dark:text-slate-200">{item.comment}</p>
+              <p className="mt-1 text-[10px] text-slate-500 dark:text-slate-400">
                 {item.userId?.name || 'Admin'} · {formatISTDateTime(item.createdAt)}
               </p>
             </div>
