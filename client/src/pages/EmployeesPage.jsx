@@ -253,9 +253,9 @@ const EmployeesPage = () => {
         current.map((row) => (row.id === item.id ? { ...row, remindedToday: true } : row))
       );
       emitSync();
-      toast.success(data?.message || `EOD reminder sent to ${item.name}`);
+      toast.success(data?.message || `Daily report reminder sent to ${item.name}`);
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to send EOD reminder');
+      toast.error(error.response?.data?.message || 'Unable to send daily report reminder');
     } finally {
       setRemindingId(null);
     }
@@ -289,7 +289,7 @@ const EmployeesPage = () => {
             Employees
           </h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            Manage accounts, live workload, schedules, and daily EOD summaries
+            Manage accounts, live workload, schedules, and daily work reports
             {todayKey ? ` (${todayKey} IST)` : ''}.
           </p>
         </div>
@@ -349,7 +349,7 @@ const EmployeesPage = () => {
           ) : null}
         </article>
         <article className="page-card p-4">
-          <p className="text-xs text-slate-500 dark:text-slate-400">EOD submitted today</p>
+          <p className="text-xs text-slate-500 dark:text-slate-400">Reports submitted today</p>
           <p className="mt-1.5 text-2xl font-semibold text-slate-900 dark:text-slate-100">
             {counts.active === 0
               ? '—'
@@ -437,7 +437,7 @@ const EmployeesPage = () => {
                     <th className="pb-2.5 pr-3 font-medium">Done</th>
                     <th className="pb-2.5 pr-3 font-medium">Overdue</th>
                     <th className="pb-2.5 pr-3 font-medium">Events</th>
-                    <th className="pb-2.5 pr-3 font-medium">EOD summary</th>
+                    <th className="pb-2.5 pr-3 font-medium">Daily report</th>
                     <th className="pb-2.5 text-right font-medium">Actions</th>
                   </tr>
                 </thead>
@@ -635,7 +635,7 @@ const EmployeesPage = () => {
                             : 'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300'
                         }`}
                       >
-                        EOD: {item.todaySummarySubmitted ? 'Submitted' : 'Not submitted'}
+                        Daily report: {item.todaySummarySubmitted ? 'Submitted' : 'Not submitted'}
                       </span>
                       {item.isActive && !item.todaySummarySubmitted ? (
                         item.remindedToday ? (

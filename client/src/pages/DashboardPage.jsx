@@ -388,7 +388,7 @@ export default function DashboardPage() {
       emitSync();
       await loadDashboard({ silent: true });
     } catch (err) {
-      toast.error(err.response?.data?.message || 'Could not send EOD reminder');
+      toast.error(err.response?.data?.message || 'Could not send daily report reminder');
     } finally {
       setRemindingId(null);
     }
@@ -659,12 +659,12 @@ export default function DashboardPage() {
                     </h2>
                     {employeeDailyRows.length > 0 ? (
                       <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        {submittedLogsCount}/{employeeDailyRows.length} EOD submitted
+                        {submittedLogsCount}/{employeeDailyRows.length} submitted today
                       </span>
                     ) : null}
                   </div>
                   <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                    Workload per Employee and today&apos;s EOD summary ({data?.todayKey} IST)
+                    Workload per Employee and today&apos;s daily report ({data?.todayKey} IST)
                   </p>
                 </div>
                 <Link
@@ -700,7 +700,7 @@ export default function DashboardPage() {
                         <th className="pb-2.5 font-semibold">Active</th>
                         <th className="pb-2.5 font-semibold">Done</th>
                         <th className="pb-2.5 font-semibold">Overdue</th>
-                        <th className="pb-2.5 font-semibold">EOD Summary</th>
+                        <th className="pb-2.5 font-semibold">Daily Report</th>
                         <th className="pb-2.5 text-right font-semibold">Action</th>
                       </tr>
                     </thead>
@@ -771,7 +771,7 @@ export default function DashboardPage() {
                                     title={
                                       alreadyReminded
                                         ? 'Reminder already sent today'
-                                        : "Send reminder to submit today's EOD summary"
+                                        : "Send reminder to submit today's daily report"
                                     }
                                     className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
                                   >

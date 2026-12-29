@@ -106,7 +106,7 @@ const DashboardDailySummary = ({ onSaved }) => {
         <div>
           <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Today’s work summary</h2>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            IST {todayKey} · updates Admin&apos;s EOD Summary status live
+            IST {todayKey} · updates Admin&apos;s Daily report status live
           </p>
         </div>
         <span

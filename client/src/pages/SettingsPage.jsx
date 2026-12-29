@@ -322,12 +322,12 @@ const SettingsPage = () => {
       ? [
           'dailyReportReminder',
           'Employee daily summary alerts',
-          'Notify when an Employee submits today’s EOD summary or comments on it',
+          'Notify when an Employee submits today’s daily report or comments on it',
         ]
       : [
           'dailyReportReminder',
           'Daily summary reminder',
-          'Remind me at 5:00 PM IST if today’s EOD summary is still pending',
+          'Remind me at 5:00 PM IST if today’s daily report is still pending',
         ],
   ];
 

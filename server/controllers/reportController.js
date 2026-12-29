@@ -217,7 +217,7 @@ const addBossComment = async (req, res) => {
 const remindDailyReport = async (req, res) => {
   try {
     if (req.user.role !== 'BOSS') {
-      return res.status(403).json({ message: 'Only the Admin can send EOD summary reminders' });
+      return res.status(403).json({ message: 'Only the Admin can send daily report reminders' });
     }
 
     const employee = await User.findOne({
@@ -238,8 +238,8 @@ const remindDailyReport = async (req, res) => {
 
     await createNotification({
       userId: employee._id,
-      title: 'Daily EOD summary reminder',
-      message: `${req.user.name} requested today's (${todayKey} IST) work summary from you.`,
+      title: 'Daily report reminder',
+      message: `${req.user.name} requested today's (${todayKey} IST) daily work report from you.`,
       type: 'DAILY_REPORT_REMINDER',
     });
 
@@ -250,10 +250,10 @@ const remindDailyReport = async (req, res) => {
       entityId: employee._id,
     });
 
-    return res.status(201).json({ message: `EOD reminder sent to ${employee.name}` });
+    return res.status(201).json({ message: `Daily report reminder sent to ${employee.name}` });
   } catch (error) {
     console.error(error);
-    return res.status(500).json({ message: 'Unable to send EOD summary reminder' });
+    return res.status(500).json({ message: 'Unable to send daily report reminder' });
   }
 };
 
