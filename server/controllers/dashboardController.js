@@ -2,6 +2,7 @@ const Task = require('../models/Task');
 const ScheduleEvent = require('../models/ScheduleEvent');
 const DailyReport = require('../models/DailyReport');
 const Reminder = require('../models/Reminder');
+const Notification = require('../models/Notification');
 const User = require('../models/User');
 const { getIstDateKey, getIstDayBounds } = require('../utils/dateRange');
 const {
@@ -9,7 +10,6 @@ const {
   FINISHED_STATUSES,
   ACTIVE_STATUSES,
   serializeTask,
-  isOverdueTask,
 } = require('../utils/taskHelpers');
 
 const populateTask = (query) =>
@@ -38,6 +38,7 @@ const getDashboard = async (req, res) => {
       statusDelayedCount,
       todaySchedule,
       upcomingReminders,
+      upcomingRemindersCount,
       nextScheduledEvent,
       todayReport,
     ] = await Promise.all([
@@ -95,7 +96,12 @@ const getDashboard = async (req, res) => {
         .populate('taskId', 'title')
         .populate('eventId', 'title')
         .sort({ remindAt: 1 })
-        .limit(8),
+        .limit(5),
+      Reminder.countDocuments({
+        userId,
+        isSent: false,
+        remindAt: { $gte: now },
+      }),
       ScheduleEvent.findOne({
         $or: [{ userId }, { participants: userId }],
         endAt: { $gte: now },
@@ -105,7 +111,7 @@ const getDashboard = async (req, res) => {
 
     const todayMeetings = todaySchedule.filter((event) => event.eventType === 'MEETING');
 
-    // Compute real 7-day IST task activity (created vs completed/reviewed)
+    // Real 7-day IST task activity (created vs submitted/completed)
     const dayKeys = [];
     for (let offset = 6; offset >= 0; offset -= 1) {
       const d = new Date(now.getTime() - offset * 24 * 60 * 60 * 1000);
@@ -178,11 +184,14 @@ const getDashboard = async (req, res) => {
       todayMeetings,
       todayReportStatus: todayReport ? 'submitted' : 'pending',
       upcomingReminders,
+      upcomingRemindersCount,
       nextScheduledEvent,
     };
 
     if (req.user.role === 'BOSS') {
-      const employees = await User.find({ role: 'BUSINESS_HEAD', isActive: true }).select('name email role');
+      const employees = await User.find({ role: 'BUSINESS_HEAD', isActive: true })
+        .select('name email role')
+        .sort({ name: 1 });
       const employeeIds = employees.map((user) => user._id);
 
       const employeeTaskBase = {
@@ -198,6 +207,9 @@ const getDashboard = async (req, res) => {
               {
                 $facet: {
                   pending: [{ $match: { status: { $in: ACTIVE_STATUSES } } }, { $count: 'n' }],
+                  statusPending: [{ $match: { status: 'PENDING' } }, { $count: 'n' }],
+                  statusInProgress: [{ $match: { status: 'IN_PROGRESS' } }, { $count: 'n' }],
+                  statusDelayed: [{ $match: { status: 'DELAYED' } }, { $count: 'n' }],
                   completed: [{ $match: { status: 'REVIEWED' } }, { $count: 'n' }],
                   awaitingApproval: [{ $match: { status: 'COMPLETED' } }, { $count: 'n' }],
                   overdue: [
@@ -208,93 +220,157 @@ const getDashboard = async (req, res) => {
               },
             ]).then(([row]) => ({
               pending: row?.pending?.[0]?.n ?? 0,
+              statusPending: row?.statusPending?.[0]?.n ?? 0,
+              statusInProgress: row?.statusInProgress?.[0]?.n ?? 0,
+              statusDelayed: row?.statusDelayed?.[0]?.n ?? 0,
               completed: row?.completed?.[0]?.n ?? 0,
               awaitingApproval: row?.awaitingApproval?.[0]?.n ?? 0,
               overdue: row?.overdue?.[0]?.n ?? 0,
             }))
-          : Promise.resolve({ pending: 0, completed: 0, awaitingApproval: 0, overdue: 0 });
+          : Promise.resolve({
+              pending: 0,
+              statusPending: 0,
+              statusInProgress: 0,
+              statusDelayed: 0,
+              completed: 0,
+              awaitingApproval: 0,
+              overdue: 0,
+            });
 
       const [
-        employeePendingTasks,
         employeeStats,
+        perEmployeeStats,
         dailyReportsToday,
+        remindedNotifsToday,
         statusGroups,
-        pendingTaskRequests,
         pendingReviews,
         pendingRevisions,
-        personalPendingCount,
       ] = await Promise.all([
-          populateTask(
-            Task.find({
-              ...employeeTaskBase,
-              status: { $in: ACTIVE_STATUSES },
-            }).sort({ dueAt: 1, createdAt: -1 })
-          ),
-          employeeTaskStats(),
-          employeeIds.length
-            ? DailyReport.find({ userId: { $in: employeeIds }, reportDate: todayKey }).populate(
-                'bossComments.userId',
-                'name email role'
-              )
-            : [],
-          Task.aggregate([
-            {
-              $match: {
+        employeeTaskStats(),
+        employeeIds.length
+          ? Task.aggregate([
+              { $match: employeeTaskBase },
+              {
+                $group: {
+                  _id: '$assignedTo',
+                  activeTasks: {
+                    $sum: { $cond: [{ $in: ['$status', ACTIVE_STATUSES] }, 1, 0] },
+                  },
+                  awaitingApprovalTasks: {
+                    $sum: { $cond: [{ $eq: ['$status', 'COMPLETED'] }, 1, 0] },
+                  },
+                  completedTasks: {
+                    $sum: { $cond: [{ $eq: ['$status', 'REVIEWED'] }, 1, 0] },
+                  },
+                  overdueTasks: {
+                    $sum: {
+                      $cond: [
+                        {
+                          $and: [
+                            { $lt: ['$dueAt', now] },
+                            { $ne: ['$dueAt', null] },
+                            { $not: [{ $in: ['$status', COMPLETED_STATUSES] }] },
+                          ],
+                        },
+                        1,
+                        0,
+                      ],
+                    },
+                  },
+                },
+              },
+            ])
+          : [],
+        employeeIds.length
+          ? DailyReport.find({ userId: { $in: employeeIds }, reportDate: todayKey }).populate(
+              'bossComments.userId',
+              'name email role'
+            )
+          : [],
+        employeeIds.length
+          ? Notification.find({
+              userId: { $in: employeeIds },
+              type: 'DAILY_REPORT_REMINDER',
+              createdAt: { $gte: start, $lte: end },
+            }).select('userId')
+          : [],
+        Task.aggregate([
+          {
+            $match: {
+              isArchived: { $ne: true },
+              $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+            },
+          },
+          { $group: { _id: '$status', count: { $sum: 1 } } },
+        ]),
+        employeeIds.length
+          ? populateTask(
+              Task.find({
+                assignedTo: { $in: employeeIds },
                 isArchived: { $ne: true },
                 $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
-              },
-            },
-            { $group: { _id: '$status', count: { $sum: 1 } } },
-          ]),
-          Promise.resolve([]),
-          populateTask(
-            Task.find({
-              isArchived: { $ne: true },
-              status: 'COMPLETED',
-              assignedTo: { $ne: userId },
-            }).sort({ completedAt: -1 })
-          ),
-          populateTask(
-            Task.find({
-              isArchived: { $ne: true },
-              revisedDueStatus: 'PENDING',
-              status: { $nin: FINISHED_STATUSES },
-            }).sort({ updatedAt: -1 })
-          ),
-          Task.countDocuments({
-            assignedTo: userId,
-            isArchived: { $ne: true },
-            $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
-            status: { $in: ACTIVE_STATUSES },
-          }),
-        ]);
+                status: 'COMPLETED',
+              }).sort({ completedAt: -1 })
+            )
+          : [],
+        employeeIds.length
+          ? populateTask(
+              Task.find({
+                assignedTo: { $in: employeeIds },
+                isArchived: { $ne: true },
+                $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
+                revisedDueStatus: 'PENDING',
+                status: { $nin: FINISHED_STATUSES },
+              }).sort({ updatedAt: -1 })
+            )
+          : [],
+      ]);
 
-      const employeeDaily = employees.map((employee) => {
-        const report = dailyReportsToday.find((row) => String(row.userId) === String(employee._id));
-        const bhTasks = employeePendingTasks.filter(
-          (task) => String(task.assignedTo?._id || task.assignedTo) === String(employee._id)
-        );
-        const overdueTasks = bhTasks.filter((task) => isOverdueTask(task, now)).length;
-        return {
-          user: { id: employee._id, name: employee.name, email: employee.email, role: employee.role },
-          activeTasks: bhTasks.length,
-          overdueTasks,
-          submitted: Boolean(report),
-          report: report
-            ? {
-                _id: report._id,
-                reportDate: report.reportDate,
-                completedWork: report.completedWork,
-                pendingWork: report.pendingWork,
-                blockers: report.blockers,
-                tomorrowPlan: report.tomorrowPlan,
-                additionalNotes: report.additionalNotes,
-                updatedAt: report.updatedAt,
-                bossComments: report.bossComments || [],
-              }
-            : null,
-        };
-      });
+      const perEmpMap = new Map(perEmployeeStats.map((row) => [String(row._id), row]));
+      const remindedSet = new Set(remindedNotifsToday.map((n) => String(n.userId)));
+
+      const employeeDaily = employees
+        .map((employee) => {
+          const stats = perEmpMap.get(String(employee._id)) || {};
+          const report = dailyReportsToday.find((row) => String(row.userId) === String(employee._id));
+          return {
+            user: {
+              id: employee._id,
+              name: employee.name,
+              email: employee.email,
+              role: employee.role,
+            },
+            activeTasks: stats.activeTasks || 0,
+            awaitingApprovalTasks: stats.awaitingApprovalTasks || 0,
+            completedTasks: stats.completedTasks || 0,
+            overdueTasks: stats.overdueTasks || 0,
+            submitted: Boolean(report),
+            remindedToday: !report && remindedSet.has(String(employee._id)),
+            report: report
+              ? {
+                  _id: report._id,
+                  reportDate: report.reportDate,
+                  completedWork: report.completedWork,
+                  pendingWork: report.pendingWork,
+                  blockers: report.blockers,
+                  tomorrowPlan: report.tomorrowPlan,
+                  additionalNotes: report.additionalNotes,
+                  updatedAt: report.updatedAt,
+                  bossComments: report.bossComments || [],
+                }
+              : null,
+          };
+        })
+        .sort((a, b) => {
+          if (b.overdueTasks !== a.overdueTasks) return b.overdueTasks - a.overdueTasks;
+          if (b.awaitingApprovalTasks !== a.awaitingApprovalTasks) {
+            return b.awaitingApprovalTasks - a.awaitingApprovalTasks;
+          }
+          if (b.activeTasks !== a.activeTasks) return b.activeTasks - a.activeTasks;
+          if (Number(b.submitted) !== Number(a.submitted)) return Number(b.submitted) - Number(a.submitted);
+          if (b.completedTasks !== a.completedTasks) return b.completedTasks - a.completedTasks;
+          return String(a.user.name).localeCompare(String(b.user.name));
+        });
 
       const allTasksSummary = {
         total: 0,
@@ -312,20 +388,28 @@ const getDashboard = async (req, res) => {
         }
       });
 
-      const overdueAssigned = employeePendingTasks.filter((task) => isOverdueTask(task, now));
+      // Preserve Admin's own personal counts before overriding top-level KPIs with team stats
+      payload.personalPendingCount = pendingTasksCount;
+      payload.personalOverdueCount = overdueTasksCount;
+      payload.personalCompletedCount = completedTasksCount;
 
-      payload.personalPendingCount = personalPendingCount;
       payload.pendingTasksCount = employeeStats.pending;
       payload.awaitingApprovalCount = employeeStats.awaitingApproval;
       payload.completedTasksCount = employeeStats.completed;
       payload.overdueTasksCount = employeeStats.overdue;
 
+      payload.teamStatusCounts = {
+        PENDING: employeeStats.statusPending,
+        IN_PROGRESS: employeeStats.statusInProgress,
+        DELAYED: employeeStats.statusDelayed,
+        COMPLETED: employeeStats.awaitingApproval,
+        REVIEWED: employeeStats.completed,
+      };
+
       payload.bossOverview = {
-        employeePendingTasks: employeePendingTasks.map((task) => serializeTask(task, now)),
         employeeDaily,
-        overdueAssignedCount: overdueAssigned.length,
+        overdueAssignedCount: employeeStats.overdue,
         allTasksSummary,
-        pendingTaskRequests: pendingTaskRequests.map((task) => serializeTask(task, now)),
         pendingReviews: pendingReviews.map((task) => serializeTask(task, now)),
         pendingRevisions: pendingRevisions.map((task) => serializeTask(task, now)),
       };

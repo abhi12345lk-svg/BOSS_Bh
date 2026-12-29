@@ -43,6 +43,18 @@ function buildSmoothPath(points) {
   return d;
 }
 
+const formatActiveBreakdown = (counts = {}) => {
+  const p = counts.PENDING || 0;
+  const ip = counts.IN_PROGRESS || 0;
+  const d = counts.DELAYED || 0;
+  if (p + ip + d === 0) return 'No active tasks';
+  const parts = [];
+  if (p > 0) parts.push(`${p} pending`);
+  if (ip > 0) parts.push(`${ip} active`);
+  if (d > 0) parts.push(`${d} delayed`);
+  return parts.join(' · ');
+};
+
 /** 7-day interactive SVG area chart driven directly by real IST `activity7Days`. */
 function ActivityAreaChart({ series = [] }) {
   const [hoveredIdx, setHoveredIdx] = useState(null);
@@ -53,9 +65,9 @@ function ActivityAreaChart({ series = [] }) {
   const width = 440;
   const height = 185;
   const padL = 28;
-  const padR = 12;
+  const padR = 16;
   const padT = 14;
-  const padB = 26;
+  const padB = 28;
   const innerW = width - padL - padR;
   const innerH = height - padT - padB;
 
@@ -95,7 +107,7 @@ function ActivityAreaChart({ series = [] }) {
           </span>
           <span className="inline-flex items-center gap-1.5 font-medium text-slate-600 dark:text-slate-300">
             <span className="h-2 w-2 rounded-full bg-emerald-500" />
-            Completed
+            Submitted / Done
           </span>
         </div>
         {activePoint ? (
@@ -177,6 +189,7 @@ function ActivityAreaChart({ series = [] }) {
           const [cx, cyCreated] = createdPts[idx];
           const [, cyCompleted] = completedPts[idx];
           const isHovered = hoveredIdx === idx;
+          const isEdge = idx === 0 || idx === safeSeries.length - 1;
           return (
             <g
               key={day.dateKey}
@@ -217,7 +230,7 @@ function ActivityAreaChart({ series = [] }) {
                 textAnchor="middle"
                 className="fill-slate-500 text-[9.5px] font-medium dark:fill-slate-400"
               >
-                {day.label.split(' ')[0]}
+                {isEdge ? day.label : day.label.split(' ')[0]}
               </text>
               <rect
                 x={cx - innerW / Math.max(safeSeries.length * 2, 2)}
@@ -322,7 +335,7 @@ function StatusDonutChart({ counts = {} }) {
   );
 }
 
-/** Module-aligned Bento Dashboard for Admin and Employee panels. */
+/** Module-aligned Dashboard for Admin and Employee panels. */
 export default function DashboardPage() {
   const { user, isBoss } = useAuth();
   const navigate = useNavigate();
@@ -335,7 +348,6 @@ export default function DashboardPage() {
   const [feedbackDraft, setFeedbackDraft] = useState('');
   const [sendingFeedback, setSendingFeedback] = useState(false);
   const [remindingId, setRemindingId] = useState(null);
-  const [remindedIds, setRemindedIds] = useState({});
 
   const loadDashboard = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -372,9 +384,9 @@ export default function DashboardPage() {
     setRemindingId(empId);
     try {
       const res = await api.post(`/reports/remind/${empId}`);
-      setRemindedIds((prev) => ({ ...prev, [empId]: true }));
       toast.success(res.data?.message || `Reminder sent to ${emp.name}`);
       emitSync();
+      await loadDashboard({ silent: true });
     } catch (err) {
       toast.error(err.response?.data?.message || 'Could not send EOD reminder');
     } finally {
@@ -424,6 +436,10 @@ export default function DashboardPage() {
     ? bossOverview.allTasksSummary || {}
     : data?.myStatusCounts || {};
 
+  const activeBreakdownText = formatActiveBreakdown(
+    isBoss ? data?.teamStatusCounts : data?.myStatusCounts
+  );
+
   const actionFeedItems = isBoss
     ? [
         ...(bossOverview.pendingReviews || []).map((t) => ({
@@ -453,9 +469,19 @@ export default function DashboardPage() {
   const employeeDailyRows = bossOverview.employeeDaily || [];
   const submittedLogsCount = employeeDailyRows.filter((r) => r.submitted).length;
 
+  // Deduplicate nextScheduledEvent from todaySchedule list so no meeting displays twice
+  const nextEventId = data?.nextScheduledEvent?._id ? String(data.nextScheduledEvent._id) : null;
+  const otherTodaySchedule = (data?.todaySchedule || []).filter(
+    (ev) => !nextEventId || String(ev._id) !== nextEventId
+  );
+
+  const reminderCount = data?.upcomingRemindersCount ?? (data?.upcomingReminders || []).length;
+  const todayTasks = data?.todayTasks || [];
+  const currentUserId = userIdOf(user);
+
   return (
     <div className="space-y-5">
-      {/* Row 1: Role Workspace Hero + 4 Module-Aligned KPI Cards */}
+      {/* Row 1: Role Workspace Hero + 4 Distinct Module-Aligned KPI Cards */}
       <div className="grid gap-4 xl:grid-cols-12">
         <section className="ins-bento-hero flex flex-col justify-between rounded-2xl p-5 text-white sm:p-6 xl:col-span-4">
           <div className="flex items-start justify-between gap-3">
@@ -484,10 +510,10 @@ export default function DashboardPage() {
           <div className="mt-5 flex flex-wrap items-end justify-between gap-3 border-t border-white/15 pt-4">
             <div>
               <p className="text-[11px] font-medium uppercase tracking-wider text-blue-100/80">
-                {isBoss ? 'Needs your action' : 'Tasks lined up today'}
+                {isBoss ? 'Needs your action' : 'Tasks due / active today'}
               </p>
               <p className="mt-0.5 text-3xl font-bold tracking-tight">
-                {isBoss ? totalActionCount : (data?.todayTasks || []).length}
+                {isBoss ? totalActionCount : todayTasks.length}
               </p>
             </div>
 
@@ -518,11 +544,11 @@ export default function DashboardPage() {
                 </Link>
               ) : (
                 <Link
-                  to="/schedule"
+                  to="/tasks?new=1"
                   className="inline-flex items-center gap-1 rounded-xl bg-white/15 px-3 py-2 text-xs font-semibold text-white transition hover:bg-white/25"
                 >
-                  <Calendar className="h-3.5 w-3.5" />
-                  Schedule
+                  <Plus className="h-3.5 w-3.5" />
+                  New Task
                 </Link>
               )}
             </div>
@@ -532,7 +558,7 @@ export default function DashboardPage() {
         <div className="grid grid-cols-2 gap-3.5 sm:gap-4 xl:col-span-8">
           <Link
             to={isBoss ? '/tasks?view=assigned' : '/tasks?view=my'}
-            className="page-card group flex flex-col justify-between p-4 sm:p-5 transition hover:-translate-y-0.5 hover:border-blue-300 dark:hover:border-blue-700"
+            className="page-card group flex flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:border-blue-300 dark:hover:border-blue-700 sm:p-5"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -548,15 +574,13 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="mt-3 text-[11px] font-medium text-slate-500 group-hover:text-blue-600 dark:text-slate-400">
-              {isBoss
-                ? `${data?.personalPendingCount || 0} personal active`
-                : `${(data?.todayTasks || []).length} due or active today`}
+              {activeBreakdownText}
             </p>
           </Link>
 
           <Link
             to="/tasks?view=awaiting_approval"
-            className="page-card group flex flex-col justify-between p-4 sm:p-5 transition hover:-translate-y-0.5 hover:border-amber-300 dark:hover:border-amber-700"
+            className="page-card group flex flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:border-amber-300 dark:hover:border-amber-700 sm:p-5"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -572,13 +596,13 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="mt-3 text-[11px] font-medium text-slate-500 group-hover:text-amber-600 dark:text-slate-400">
-              {isBoss ? 'Submitted for Admin sign-off' : 'Waiting for Admin approval'}
+              {isBoss ? 'Employee completions to review' : 'Sent for Admin sign-off'}
             </p>
           </Link>
 
           <Link
             to="/tasks?view=overdue"
-            className="page-card group flex flex-col justify-between p-4 sm:p-5 transition hover:-translate-y-0.5 hover:border-rose-300 dark:hover:border-rose-700"
+            className="page-card group flex flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:border-rose-300 dark:hover:border-rose-700 sm:p-5"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -594,13 +618,13 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="mt-3 text-[11px] font-medium text-slate-500 group-hover:text-rose-600 dark:text-slate-400">
-              {isBoss ? 'Past due across team' : 'Tasks past due date'}
+              {isBoss ? 'Active tasks past deadline' : 'Tasks past due date'}
             </p>
           </Link>
 
           <Link
             to="/tasks?view=completed"
-            className="page-card group flex flex-col justify-between p-4 sm:p-5 transition hover:-translate-y-0.5 hover:border-emerald-300 dark:hover:border-emerald-700"
+            className="page-card group flex flex-col justify-between p-4 transition hover:-translate-y-0.5 hover:border-emerald-300 dark:hover:border-emerald-700 sm:p-5"
           >
             <div className="flex items-start justify-between gap-2">
               <div>
@@ -616,9 +640,7 @@ export default function DashboardPage() {
               </span>
             </div>
             <p className="mt-3 text-[11px] font-medium text-slate-500 group-hover:text-emerald-600 dark:text-slate-400">
-              {isBoss
-                ? `Daily logs today: ${submittedLogsCount}/${employeeDailyRows.length}`
-                : `Today EOD log: ${data?.todayReportStatus === 'submitted' ? 'Submitted' : 'Not submitted'}`}
+              {isBoss ? 'Approved & finished Employee tasks' : 'Finished tasks'}
             </p>
           </Link>
         </div>
@@ -631,11 +653,18 @@ export default function DashboardPage() {
             <section className="page-card overflow-hidden p-5 lg:col-span-7">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <div>
-                  <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                    Employees &amp; Daily Summaries
-                  </h2>
-                  <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Active workload, overdue count, and today&apos;s EOD summary
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                      Employees &amp; Daily Summaries
+                    </h2>
+                    {employeeDailyRows.length > 0 ? (
+                      <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[11px] font-semibold text-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                        {submittedLogsCount}/{employeeDailyRows.length} EOD submitted
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+                    Workload per Employee and today&apos;s EOD summary ({data?.todayKey} IST)
                   </p>
                 </div>
                 <Link
@@ -664,11 +693,12 @@ export default function DashboardPage() {
                 </div>
               ) : (
                 <div className="max-h-[22rem] overflow-auto">
-                  <table className="w-full min-w-[540px] text-left text-xs">
+                  <table className="w-full min-w-[580px] text-left text-xs">
                     <thead className="sticky top-0 bg-white dark:bg-[#111827]">
                       <tr className="border-b border-slate-200 text-[11px] uppercase tracking-wider text-slate-400 dark:border-slate-800">
                         <th className="pb-2.5 font-semibold">Employee</th>
                         <th className="pb-2.5 font-semibold">Active</th>
+                        <th className="pb-2.5 font-semibold">Done</th>
                         <th className="pb-2.5 font-semibold">Overdue</th>
                         <th className="pb-2.5 font-semibold">EOD Summary</th>
                         <th className="pb-2.5 text-right font-semibold">Action</th>
@@ -677,7 +707,7 @@ export default function DashboardPage() {
                     <tbody className="divide-y divide-slate-100 dark:divide-slate-800/80">
                       {employeeDailyRows.map((row) => {
                         const empId = userIdOf(row.user);
-                        const alreadyReminded = Boolean(remindedIds[empId]);
+                        const alreadyReminded = Boolean(row.remindedToday);
                         return (
                           <tr
                             key={empId}
@@ -691,6 +721,9 @@ export default function DashboardPage() {
                             </td>
                             <td className="py-3 pr-3 font-semibold text-slate-700 dark:text-slate-200">
                               {row.activeTasks}
+                            </td>
+                            <td className="py-3 pr-3 font-semibold text-emerald-700 dark:text-emerald-400">
+                              {row.completedTasks}
                             </td>
                             <td className="py-3 pr-3">
                               <span
@@ -735,7 +768,11 @@ export default function DashboardPage() {
                                     type="button"
                                     disabled={remindingId === empId || alreadyReminded}
                                     onClick={() => handleRemindEod(row.user)}
-                                    title="Send reminder to submit today's EOD summary"
+                                    title={
+                                      alreadyReminded
+                                        ? 'Reminder already sent today'
+                                        : "Send reminder to submit today's EOD summary"
+                                    }
                                     className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800 hover:bg-amber-100 disabled:opacity-60 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-300"
                                   >
                                     <Bell className="h-3 w-3" />
@@ -812,6 +849,14 @@ export default function DashboardPage() {
                       </div>
                     </div>
                   ))}
+                  {actionFeedItems.length > 5 ? (
+                    <Link
+                      to="/tasks?view=awaiting_approval"
+                      className="block pt-1 text-right text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      View all ({actionFeedItems.length}) →
+                    </Link>
+                  ) : null}
                 </div>
               )}
             </section>
@@ -825,7 +870,7 @@ export default function DashboardPage() {
                     My Tasks Today
                   </h2>
                   <p className="text-xs text-slate-500 dark:text-slate-400">
-                    Active tasks scheduled or due today (IST)
+                    Active tasks scheduled, due today, or overdue (IST)
                   </p>
                 </div>
                 <Link
@@ -836,22 +881,25 @@ export default function DashboardPage() {
                 </Link>
               </div>
 
-              {(data?.todayTasks || []).length === 0 ? (
+              {todayTasks.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-6 text-center dark:border-slate-800">
                   <p className="text-sm font-medium text-slate-700 dark:text-slate-300">
-                    No tasks lined up for today.
+                    No tasks due or active today.
                   </p>
                   <Link
-                    to="/tasks"
+                    to="/tasks?new=1"
                     className="mt-3 inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-3.5 py-2 text-xs font-semibold text-white hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500"
                   >
-                    Open My Tasks
+                    <Plus className="h-3.5 w-3.5" />
+                    Create New Task
                   </Link>
                 </div>
               ) : (
                 <div className="space-y-2.5">
-                  {(data?.todayTasks || []).slice(0, 6).map((task) => {
-                    const shownStatus = displayTaskStatus(task);
+                  {todayTasks.slice(0, 6).map((task) => {
+                    const isSelf =
+                      userIdOf(task.assignedBy) === currentUserId &&
+                      userIdOf(task.assignedTo) === currentUserId;
                     return (
                       <Link
                         key={task._id}
@@ -863,7 +911,8 @@ export default function DashboardPage() {
                             {task.title}
                           </p>
                           <p className="mt-0.5 text-[11px] text-slate-500 dark:text-slate-400">
-                            Due {task.dueDate ? formatISTDateTime(task.dueDate) : 'No deadline'}
+                            {isSelf ? 'My task' : `From ${task.assignedBy?.name || 'Admin'}`} · Due{' '}
+                            {task.dueAt ? formatISTDateTime(task.dueAt) : 'No deadline'}
                           </p>
                         </div>
                         <div className="flex items-center gap-2">
@@ -876,15 +925,23 @@ export default function DashboardPage() {
                           </span>
                           <span
                             className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${displayStatusClass(
-                              shownStatus
+                              task
                             )}`}
                           >
-                            {shownStatus}
+                            {displayTaskStatus(task)}
                           </span>
                         </div>
                       </Link>
                     );
                   })}
+                  {todayTasks.length > 6 ? (
+                    <Link
+                      to="/tasks?view=today"
+                      className="block pt-1 text-right text-xs font-semibold text-blue-600 hover:underline dark:text-blue-400"
+                    >
+                      View all ({todayTasks.length}) →
+                    </Link>
+                  ) : null}
                 </div>
               )}
             </section>
@@ -896,7 +953,7 @@ export default function DashboardPage() {
         )}
       </div>
 
-      {/* Row 3: Analytics + Status + Schedule & Reminders (100% module coverage, zero duplicate charts) */}
+      {/* Row 3: Analytics + Status Breakdown + Schedule, Personal Tasks & Reminders */}
       <div className="grid gap-4 lg:grid-cols-12">
         <section className="page-card p-5 lg:col-span-4">
           <div className="mb-3 flex items-center justify-between gap-2">
@@ -905,7 +962,7 @@ export default function DashboardPage() {
                 7-Day Task Activity
               </h2>
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                Created vs. completed (IST)
+                {isBoss ? 'Team & personal tasks (IST)' : 'Your tasks (IST)'}
               </p>
             </div>
             <Link
@@ -920,13 +977,17 @@ export default function DashboardPage() {
         </section>
 
         <section className="page-card p-5 lg:col-span-4">
-          <div className="mb-3">
-            <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Task Status Breakdown
-            </h2>
-            <p className="text-xs text-slate-500 dark:text-slate-400">
-              Click any status to filter in Tasks
-            </p>
+          <div className="mb-3 flex items-start justify-between gap-2">
+            <div>
+              <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                Task Status Breakdown
+              </h2>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {isBoss
+                  ? 'All active & finished tasks (incl. personal)'
+                  : 'Click any status to filter in Tasks'}
+              </p>
+            </div>
           </div>
           <StatusDonutChart counts={statusCounts} />
         </section>
@@ -936,10 +997,12 @@ export default function DashboardPage() {
             <div className="mb-3 flex items-center justify-between gap-2">
               <div>
                 <h2 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-                  Schedule &amp; Reminders
+                  {isBoss ? 'My Day & Reminders' : 'Schedule & Reminders'}
                 </h2>
                 <p className="text-xs text-slate-500 dark:text-slate-400">
-                  Today&apos;s blocks &amp; upcoming follow-ups (IST)
+                  {isBoss
+                    ? 'Your schedule, personal tasks & reminders (IST)'
+                    : "Today's blocks & upcoming follow-ups (IST)"}
                 </p>
               </div>
               <Link
@@ -951,7 +1014,10 @@ export default function DashboardPage() {
             </div>
 
             {data?.nextScheduledEvent ? (
-              <div className="mb-2.5 rounded-xl border border-blue-200/80 bg-blue-50/70 p-2.5 dark:border-blue-900 dark:bg-blue-950/30">
+              <Link
+                to="/schedule"
+                className="mb-2.5 block rounded-xl border border-blue-200/80 bg-blue-50/70 p-2.5 transition hover:border-blue-300 dark:border-blue-900 dark:bg-blue-950/30"
+              >
                 <p className="text-[10px] font-semibold uppercase tracking-wider text-blue-700 dark:text-blue-300">
                   Up Next · {data.nextScheduledEvent.eventType || 'EVENT'}
                 </p>
@@ -961,11 +1027,11 @@ export default function DashboardPage() {
                 <p className="mt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
                   {formatISTDateTime(data.nextScheduledEvent.startAt)}
                 </p>
-              </div>
+              </Link>
             ) : null}
 
             <div className="space-y-2">
-              {(data?.todaySchedule || []).slice(0, 2).map((ev) => (
+              {otherTodaySchedule.slice(0, 2).map((ev) => (
                 <Link
                   key={ev._id}
                   to="/schedule"
@@ -985,6 +1051,32 @@ export default function DashboardPage() {
                 </Link>
               ))}
 
+              {isBoss && todayTasks.length > 0
+                ? todayTasks.slice(0, 2).map((task) => (
+                    <Link
+                      key={task._id}
+                      to={`/tasks/${task._id}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-slate-200/80 px-3 py-2 text-xs transition hover:border-blue-300 dark:border-slate-800"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate font-semibold text-slate-900 dark:text-slate-100">
+                          {task.title}
+                        </p>
+                        <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                          Personal · Due {task.dueAt ? formatISTTime(task.dueAt) : 'No deadline'}
+                        </p>
+                      </div>
+                      <span
+                        className={`shrink-0 rounded-full border px-2 py-0.5 text-[10px] font-semibold ${displayStatusClass(
+                          task
+                        )}`}
+                      >
+                        {displayTaskStatus(task)}
+                      </span>
+                    </Link>
+                  ))
+                : null}
+
               {(data?.upcomingReminders || []).slice(0, 2).map((rem) => (
                 <Link
                   key={rem._id}
@@ -1003,7 +1095,8 @@ export default function DashboardPage() {
                 </Link>
               ))}
 
-              {(data?.todaySchedule || []).length === 0 &&
+              {otherTodaySchedule.length === 0 &&
+              (!isBoss || todayTasks.length === 0) &&
               (data?.upcomingReminders || []).length === 0 &&
               !data?.nextScheduledEvent ? (
                 <div className="rounded-xl border border-dashed border-slate-200 p-4 text-center dark:border-slate-800">
@@ -1022,21 +1115,21 @@ export default function DashboardPage() {
                 to="/tasks?view=personal"
                 className="font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300"
               >
-                My personal tasks ({data?.personalPendingCount || 0})
+                My personal ({data?.personalPendingCount || 0})
               </Link>
             ) : (
               <Link
-                to="/tasks?view=my"
+                to="/schedule"
                 className="font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300"
               >
-                My tasks →
+                Open Schedule →
               </Link>
             )}
             <Link
               to="/reminders?tab=reminders"
               className="font-semibold text-slate-700 hover:text-blue-600 dark:text-slate-300"
             >
-              Reminders ({(data?.upcomingReminders || []).length})
+              My reminders ({reminderCount})
             </Link>
           </div>
         </section>

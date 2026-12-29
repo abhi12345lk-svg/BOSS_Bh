@@ -24,7 +24,8 @@ const DashboardDailySummary = ({ onSaved }) => {
   const dirtyRef = useRef(false);
 
   const loadToday = async ({ preserveDraft = false } = {}) => {
-    const { data } = await api.get('/reports', { params: { date: todayKey, userId: userIdOf(user) } });
+    const activeKey = toISTDateKey();
+    const { data } = await api.get('/reports', { params: { date: activeKey, userId: userIdOf(user) } });
     const found = (data.reports || [])[0] || null;
     setReport(found);
     if (!preserveDraft || !dirtyRef.current) {
@@ -121,16 +122,17 @@ const DashboardDailySummary = ({ onSaved }) => {
 
       <div className="grid gap-2.5 sm:grid-cols-2">
         {[
-          ['completedWork', 'Completed work'],
-          ['pendingWork', 'Pending work'],
-          ['blockers', 'Blockers'],
-          ['tomorrowPlan', 'Next day plan'],
-        ].map(([field, label]) => (
+          ['completedWork', 'Completed work', 'What you finished today'],
+          ['pendingWork', 'Pending work', 'Work carried forward'],
+          ['blockers', 'Blockers', 'Issues or dependencies'],
+          ['tomorrowPlan', 'Next day plan', 'Priorities for next working day'],
+        ].map(([field, label, placeholder]) => (
           <label key={field} className="block">
             <span className="mb-1 block text-[11px] font-medium text-slate-700 dark:text-slate-300">{label}</span>
             <textarea
               value={form[field]}
               onChange={updateField(field)}
+              placeholder={placeholder}
               rows={2}
               className="ins-field min-h-[3.25rem] resize-y text-xs"
             />
