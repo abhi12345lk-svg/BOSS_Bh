@@ -118,6 +118,21 @@ html.dark .ins-field {
   color: #f1f5f9;
 }
 
+input.ins-field:-webkit-autofill,
+input.ins-field:-webkit-autofill:hover,
+input.ins-field:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px var(--ins-surface) inset;
+  -webkit-text-fill-color: var(--ins-text);
+  transition: background-color 5000s ease-in-out 0s;
+}
+
+html.dark input.ins-field:-webkit-autofill,
+html.dark input.ins-field:-webkit-autofill:hover,
+html.dark input.ins-field:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #0f1624 inset;
+  -webkit-text-fill-color: #f1f5f9;
+}
+
 .ins-btn-primary {
   width: 100%;
   border-radius: 0.7rem;

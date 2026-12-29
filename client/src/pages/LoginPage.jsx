@@ -51,6 +51,7 @@ const LoginPage = () => {
   const [loginId, setLoginId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [fieldsEditable, setFieldsEditable] = useState(false);
   const [isDark, setIsDark] = useState(readStoredTheme);
   const [submitting, setSubmitting] = useState(false);
 
@@ -258,7 +259,7 @@ const LoginPage = () => {
             </div>
           </div>
 
-          <form className="mt-6 space-y-4" onSubmit={handleLogin}>
+          <form className="mt-6 space-y-4" autoComplete="off" onSubmit={handleLogin}>
             <div>
               <label
                 htmlFor="login-user-id"
@@ -273,12 +274,15 @@ const LoginPage = () => {
                 />
                 <input
                   id="login-user-id"
-                  name="username"
+                  name="ins-portal-account"
                   type="text"
                   value={loginId}
                   onChange={(event) => setLoginId(event.target.value)}
-                  className="ins-field !pl-10"
-                  autoComplete="username"
+                  onFocus={() => setFieldsEditable(true)}
+                  onPointerDown={() => setFieldsEditable(true)}
+                  readOnly={!fieldsEditable}
+                  className="ins-field cursor-text !pl-10"
+                  autoComplete="off"
                   placeholder="Enter user ID or email"
                   required
                 />
@@ -314,12 +318,15 @@ const LoginPage = () => {
                 />
                 <input
                   id="login-password"
-                  name="password"
+                  name="ins-portal-secret"
                   type={showPassword ? 'text' : 'password'}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
-                  className="ins-field !pl-10 !pr-10"
-                  autoComplete="current-password"
+                  onFocus={() => setFieldsEditable(true)}
+                  onPointerDown={() => setFieldsEditable(true)}
+                  readOnly={!fieldsEditable}
+                  className="ins-field cursor-text !pl-10 !pr-10"
+                  autoComplete="new-password"
                   placeholder="Enter your password"
                   required
                 />
