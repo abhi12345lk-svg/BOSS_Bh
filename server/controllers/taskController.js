@@ -129,7 +129,7 @@ const listTasks = async (req, res) => {
       filter.$and = [...(filter.$and || []), bossScopeClause];
     }
 
-    if (req.user.role !== 'BOSS' && ['assigned', 'personal', 'requests'].includes(normalizedView)) {
+    if (req.user.role !== 'BOSS' && ['requests', 'employee_personal'].includes(normalizedView)) {
       return res.status(403).json({ message: 'You do not have access to this task view' });
     }
 
@@ -185,14 +185,33 @@ const listTasks = async (req, res) => {
       filter.status = 'DELAYED';
     }
 
-    if (normalizedView === 'assigned' && req.user.role === 'BOSS') {
-      filter.assignedTo = { $ne: req.user._id };
+    if (normalizedView === 'assigned') {
+      if (req.user.role === 'BOSS') {
+        filter.assignedTo = { $ne: req.user._id };
+      } else {
+        filter.assignedTo = req.user._id;
+        filter.assignedBy = { $ne: req.user._id };
+      }
       filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
-    if (normalizedView === 'personal' && req.user.role === 'BOSS') {
-      filter.assignedTo = req.user._id;
+    if (normalizedView === 'personal') {
+      if (req.user.role === 'BOSS') {
+        filter.assignedTo = req.user._id;
+      } else {
+        filter.assignedTo = req.user._id;
+        filter.assignedBy = req.user._id;
+      }
       filter.$and = [...(filter.$and || []), excludePendingRequests];
+    }
+
+    if (normalizedView === 'employee_personal' && req.user.role === 'BOSS') {
+      filter.$and = [
+        ...(filter.$and || []),
+        excludePendingRequests,
+        { assignedTo: { $ne: req.user._id } },
+        { $expr: { $eq: ['$assignedBy', '$assignedTo'] } },
+      ];
     }
 
     if (status && normalizedView === 'all') {
@@ -230,6 +249,7 @@ const listTasks = async (req, res) => {
       my: 0,
       assigned: 0,
       personal: 0,
+      employee_personal: 0,
       today: 0,
       upcoming: 0,
       pending: 0,
@@ -246,6 +266,7 @@ const listTasks = async (req, res) => {
       const isPendingReq = item.isRequest && item.requestStatus === 'PENDING';
       const isToMe = idsEqual(item.assignedTo, req.user._id);
       const isByMe = idsEqual(item.assignedBy, req.user._id);
+      const isSelfOwned = idsEqual(item.assignedBy, item.assignedTo);
 
       if (isPendingReq) {
         if (req.user.role === 'BOSS') counts.requests += 1;
@@ -255,8 +276,14 @@ const listTasks = async (req, res) => {
 
       if (isToMe) counts.my += 1;
       if (req.user.role === 'BOSS') {
-        if (!isToMe) counts.assigned += 1;
+        if (!isToMe) {
+          counts.assigned += 1;
+          if (isSelfOwned) counts.employee_personal += 1;
+        }
         if (isToMe) counts.personal += 1;
+      } else {
+        if (isToMe && isByMe) counts.personal += 1;
+        if (isToMe && !isByMe) counts.assigned += 1;
       }
 
       if (isTaskActiveOnDate(item, todayStart, todayEnd, now)) counts.today += 1;

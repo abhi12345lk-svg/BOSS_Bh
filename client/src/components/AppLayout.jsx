@@ -65,7 +65,7 @@ const AppLayout = () => {
     () => [
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'main' },
       { to: '/tasks', label: isBoss ? 'Tasks & assignments' : 'My tasks', icon: CheckSquare, group: 'main' },
-      { to: '/schedule', label: 'Schedule', icon: CalendarDays, group: 'main' },
+      { to: '/schedule', label: isBoss ? 'Schedule' : 'My schedule', icon: CalendarDays, group: 'main' },
       { to: '/reminders', label: 'Reminders', icon: Bell, group: 'account', badge: true },
       ...(isBoss ? [{ to: '/employees', label: 'Employees', icon: Users, group: 'workspace' }] : []),
       { to: '/settings', label: 'Settings', icon: Settings, group: 'account' },
@@ -86,6 +86,7 @@ const AppLayout = () => {
     const base = location.pathname.split('/').slice(0, 2).join('/') || '/dashboard';
     if (location.pathname.startsWith('/tasks/')) return 'Task details';
     if (base === '/tasks' && !isBoss) return 'My Tasks';
+    if (base === '/schedule' && !isBoss) return 'My Schedule';
     return pageTitles[base] || pageTitles[location.pathname] || 'Workspace';
   }, [location.pathname, isBoss]);
 

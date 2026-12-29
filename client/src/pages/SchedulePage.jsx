@@ -509,7 +509,7 @@ const SchedulePage = () => {
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
-              {isBoss ? 'Mine' : 'My calendar'}
+              My schedule
             </button>
             <button
               type="button"

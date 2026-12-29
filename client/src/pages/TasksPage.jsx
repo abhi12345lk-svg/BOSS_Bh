@@ -23,6 +23,7 @@ import { displayStatusClass, displayTaskStatus, priorityClass, userIdOf } from '
 const adminTabs = [
   { id: 'all', label: 'All', short: 'All' },
   { id: 'assigned', label: 'Employee tasks', short: 'Employees' },
+  { id: 'employee_personal', label: 'Employee personal', short: 'Emp personal' },
   { id: 'personal', label: 'My personal', short: 'Personal' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
@@ -35,7 +36,9 @@ const adminTabs = [
 ];
 
 const employeeTabs = [
-  { id: 'my', label: 'My tasks', short: 'Mine' },
+  { id: 'my', label: 'My tasks', short: 'All mine' },
+  { id: 'personal', label: 'My personal', short: 'Personal' },
+  { id: 'assigned', label: 'Assigned by Admin', short: 'Assigned' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Soon' },
   { id: 'pending', label: 'Pending', short: 'Pending' },
@@ -246,7 +249,9 @@ const TasksPage = () => {
       return (
         <div>
           <p className="font-medium text-slate-800 dark:text-slate-200">{toName}</p>
-          <p className="text-[11px] text-slate-400">{isBoss ? 'Personal task' : 'Self-created'}</p>
+          <p className="text-[11px] text-slate-400">
+            {isBoss ? 'My personal task' : 'My personal task (visible to Admin)'}
+          </p>
         </div>
       );
     }
@@ -255,7 +260,7 @@ const TasksPage = () => {
       return (
         <div>
           <p className="font-medium text-slate-800 dark:text-slate-200">{toName}</p>
-          <p className="text-[11px] text-sky-600 dark:text-sky-400">Self-created by Employee</p>
+          <p className="text-[11px] text-sky-600 dark:text-sky-400">Employee personal task</p>
         </div>
       );
     }
@@ -482,12 +487,17 @@ const TasksPage = () => {
                             </Link>
                             {isSelfPersonal ? (
                               <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                                {isBoss ? 'Personal' : 'My task'}
+                                My personal
                               </span>
                             ) : null}
                             {isEmployeeSelfTask ? (
                               <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-medium text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                                Employee created
+                                Employee personal
+                              </span>
+                            ) : null}
+                            {!isBoss && !isSelfPersonal ? (
+                              <span className="rounded border border-indigo-200 bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                                Assigned by Admin
                               </span>
                             ) : null}
                             {task.revisedDueStatus === 'PENDING' ? (
@@ -637,12 +647,17 @@ const TasksPage = () => {
                     </span>
                     {isSelfPersonal ? (
                       <span className="rounded border border-slate-200 bg-slate-50 px-2 py-0.5 text-[11px] text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
-                        {isBoss ? 'Personal' : 'My task'}
+                        My personal
                       </span>
                     ) : null}
                     {isEmployeeSelfTask ? (
                       <span className="rounded border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
-                        Employee created
+                        Employee personal
+                      </span>
+                    ) : null}
+                    {!isBoss && !isSelfPersonal ? (
+                      <span className="rounded border border-indigo-200 bg-indigo-50 px-2 py-0.5 text-[11px] text-indigo-700 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-300">
+                        Assigned by Admin
                       </span>
                     ) : null}
                   </div>

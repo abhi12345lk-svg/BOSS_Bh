@@ -390,9 +390,9 @@ const NewTaskModal = ({
           ) : !isEditing ? (
             <div className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600 dark:border-slate-800 dark:bg-slate-800/60 dark:text-slate-300">
               <span className="font-semibold text-slate-800 dark:text-slate-100">
-                Owner: {user?.name}
+                My personal task · {user?.name}
               </span>{' '}
-              · Employee (synced directly with Admin)
+              (synced directly with Admin; other Employees cannot see it)
             </div>
           ) : null}
 
