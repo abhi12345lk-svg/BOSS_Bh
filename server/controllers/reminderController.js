@@ -43,7 +43,8 @@ const assertLinkedResources = async (user, taskId, eventId) => {
     const event = await ScheduleEvent.findById(eventId);
     if (!event) return { error: 'Linked event was not found', status: 400 };
     const ownsEvent = idsEqual(event.userId, user._id);
-    if (!ownsEvent && event.isPrivate) {
+    const isParticipant = (event.participants || []).some((pid) => idsEqual(pid, user._id));
+    if (!ownsEvent && !isParticipant && event.isPrivate) {
       return { error: 'You cannot attach a reminder to that event', status: 403 };
     }
   }

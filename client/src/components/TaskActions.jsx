@@ -18,8 +18,10 @@ const TaskActions = ({
   const pendingRequest = task.isRequest && task.requestStatus === 'PENDING';
   const isPendingOwnRequest = pendingRequest && assignedById === currentUserId && !isBoss;
   const buttonClass = compact
-  ? `ins-touch-btn inline-flex items-center justify-center border border-slate-200 px-2 py-2 text-xs text-slate-700 hover:bg-slate-50 ${mobileGrid ? 'w-full' : ''}`
-    : 'ins-touch-btn inline-flex w-full items-center justify-center border border-slate-200 px-3 py-2.5 text-sm text-slate-700 hover:bg-slate-50 sm:w-auto';
+    ? `inline-flex items-center justify-center rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50 ${
+        mobileGrid ? 'w-full lg:w-auto' : ''
+      }`
+    : 'ins-touch-btn inline-flex w-full items-center justify-center rounded-md border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50 sm:w-auto';
 
   if (task.status === 'CANCELLED' || task.isArchived) {
     return null;

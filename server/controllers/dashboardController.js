@@ -82,7 +82,7 @@ const getDashboard = async (req, res) => {
         status: 'DELAYED',
       }),
       ScheduleEvent.find({
-        userId,
+        $or: [{ userId }, { participants: userId }],
         startAt: { $lte: end },
         endAt: { $gte: start },
       }).sort({ startAt: 1 }),
@@ -96,7 +96,7 @@ const getDashboard = async (req, res) => {
         .sort({ remindAt: 1 })
         .limit(8),
       ScheduleEvent.findOne({
-        userId,
+        $or: [{ userId }, { participants: userId }],
         endAt: { $gte: now },
       }).sort({ startAt: 1 }),
       DailyReport.findOne({ userId, reportDate: todayKey }),

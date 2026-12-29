@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { X } from 'lucide-react';
+import { Pencil, X } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
@@ -46,6 +46,7 @@ const TasksPage = () => {
   const [bhUsers, setBhUsers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
   const [search, setSearch] = useState('');
   const [statusModal, setStatusModal] = useState({ open: false, task: null, status: '' });
   const [statusSubmitting, setStatusSubmitting] = useState(false);
@@ -63,7 +64,9 @@ const TasksPage = () => {
     const params = {};
     if (nextView && nextView !== defaultTab) params.view = nextView;
     if (nextPriority) params.priority = nextPriority;
-    if (isBoss && nextAssignee) params.assignedTo = nextAssignee;
+    if (isBoss && nextAssignee && !['personal', 'requests'].includes(nextView || defaultTab)) {
+      params.assignedTo = nextAssignee;
+    }
     setSearchParams(params, { replace: true });
   };
 
@@ -71,7 +74,9 @@ const TasksPage = () => {
     const params = {};
     if (activeTab !== 'all') params.view = activeTab;
     if (priorityFilter) params.priority = priorityFilter;
-    if (isBoss && assigneeFilter) params.assignedTo = assigneeFilter;
+    if (isBoss && assigneeFilter && !['personal', 'requests'].includes(activeTab)) {
+      params.assignedTo = assigneeFilter;
+    }
     if (search.trim()) params.search = search.trim();
     return params;
   }, [activeTab, priorityFilter, assigneeFilter, isBoss, search]);
@@ -192,7 +197,10 @@ const TasksPage = () => {
         </div>
         <button
           type="button"
-          onClick={() => setModalOpen(true)}
+          onClick={() => {
+            setEditingTask(null);
+            setModalOpen(true);
+          }}
           className="ins-touch-btn w-full rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
           {isBoss ? 'New task / assignment' : 'New task / request'}
@@ -292,6 +300,12 @@ const TasksPage = () => {
       </div>
 
       <div className="space-y-3">
+        {!loading && (
+          <p className="text-xs text-slate-500">
+            Showing <span className="font-medium text-slate-700">{tasks.length}</span>{' '}
+            {tasks.length === 1 ? 'task' : 'tasks'}
+          </p>
+        )}
         {loading && <p className="text-sm text-slate-500">Loading tasks…</p>}
         {!loading && tasks.length === 0 && (
           <div className="rounded-lg border border-slate-200 bg-white p-6 text-sm text-slate-500">
@@ -299,53 +313,87 @@ const TasksPage = () => {
           </div>
         )}
         {!loading &&
-          tasks.map((task) => (
-            <article key={task._id} className="rounded-lg border border-slate-200 bg-white p-4">
-              <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
-                <div className="min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline">
-                      {task.title}
-                    </Link>
-                    <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
-                      {task.priority}
-                    </span>
-                    <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
-                      {displayTaskStatus(task)}
-                    </span>
-                    {task.revisedDueStatus === 'PENDING' && (
-                      <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
-                        Revised due pending
+          tasks.map((task) => {
+            const currentUserId = userIdOf(user);
+            const isSelfPersonal =
+              userIdOf(task.assignedBy) === currentUserId && userIdOf(task.assignedTo) === currentUserId;
+            const canEdit =
+              !task.isArchived &&
+              !['CANCELLED', 'REVIEWED'].includes(task.status) &&
+              (isBoss || isSelfPersonal);
+
+            return (
+              <article key={task._id} className="rounded-lg border border-slate-200 bg-white p-4">
+                <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Link to={`/tasks/${task._id}`} className="text-sm font-semibold text-slate-900 hover:underline">
+                        {task.title}
+                      </Link>
+                      <span className={`rounded border px-2 py-0.5 text-xs ${priorityClass(task.priority)}`}>
+                        {task.priority}
                       </span>
-                    )}
+                      <span className={`rounded border px-2 py-0.5 text-xs ${displayStatusClass(task)}`}>
+                        {displayTaskStatus(task)}
+                      </span>
+                      {task.revisedDueStatus === 'PENDING' && (
+                        <span className="rounded border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-800">
+                          Revised due pending
+                        </span>
+                      )}
+                    </div>
+                    <p className="mt-1.5 text-sm text-slate-500">{task.description || 'No description'}</p>
+                    <p className="mt-1.5 text-xs text-slate-500">
+                      Assigned by {task.assignedBy?.name || '—'} · Assigned to {task.assignedTo?.name || '—'}
+                      {task.startAt ? ` · Start ${formatISTDateTime(task.startAt)}` : ''}
+                      {task.dueAt ? ` · Due ${formatISTDateTime(task.dueAt)}` : ''}
+                    </p>
                   </div>
-                  <p className="mt-2 text-sm text-slate-500">{task.description || 'No description'}</p>
-                  <p className="mt-2 text-xs text-slate-500">
-                    Assigned by {task.assignedBy?.name || '—'} · Assigned to {task.assignedTo?.name || '—'} · Due{' '}
-                    {formatISTDateTime(task.dueAt)}
-                  </p>
+                  <div className="flex w-full shrink-0 flex-wrap items-center gap-2 border-t border-slate-100 pt-3 lg:w-auto lg:justify-end lg:border-0 lg:pt-0">
+                    <TaskActions
+                      task={task}
+                      user={user}
+                      isBoss={isBoss}
+                      onStatusPrompt={openStatusPrompt}
+                      onCancel={handleCancel}
+                      onRequestAction={handleRequestAction}
+                      compact
+                      mobileGrid
+                    />
+                    {canEdit ? (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingTask(task);
+                          setModalOpen(true);
+                        }}
+                        className="inline-flex items-center justify-center gap-1 rounded-md border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                      >
+                        <Pencil size={12} />
+                        Edit
+                      </button>
+                    ) : null}
+                    <Link
+                      to={`/tasks/${task._id}`}
+                      className="inline-flex items-center justify-center rounded-md border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-100"
+                    >
+                      Details
+                    </Link>
+                  </div>
                 </div>
-                <div className="w-full shrink-0 border-t border-slate-100 pt-3 lg:w-auto lg:border-0 lg:pt-0">
-                  <TaskActions
-                    task={task}
-                    user={user}
-                    isBoss={isBoss}
-                    onStatusPrompt={openStatusPrompt}
-                    onCancel={handleCancel}
-                    onRequestAction={handleRequestAction}
-                    compact
-                    mobileGrid
-                  />
-                </div>
-              </div>
-            </article>
-          ))}
+              </article>
+            );
+          })}
       </div>
 
       <NewTaskModal
         open={modalOpen}
+        editTask={editingTask}
         defaultAssigneeId={assigneeFilter}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setEditingTask(null);
+        }}
         onCreated={refresh}
       />
       <StatusUpdateModal

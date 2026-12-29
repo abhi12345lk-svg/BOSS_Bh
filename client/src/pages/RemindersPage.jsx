@@ -54,6 +54,7 @@ const RemindersPage = () => {
   const { user, isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const rawTab = searchParams.get('tab');
+  const paramTaskId = searchParams.get('taskId');
   const tab = rawTab === 'reminders' ? 'reminders' : 'notifications';
 
   const [notifications, setNotifications] = useState([]);
@@ -137,6 +138,7 @@ const RemindersPage = () => {
     setUsers(userRes.data.users || []);
     setTasks(activeTasks);
     setEvents(mergedEvents);
+    return activeTasks;
   };
 
   useEffect(() => {
@@ -156,6 +158,27 @@ const RemindersPage = () => {
 
     load();
   }, [isBoss]);
+
+  useEffect(() => {
+    if (!paramTaskId || loading) return;
+    setEditingReminder(null);
+    setModalOpen(true);
+    loadReferenceData()
+      .then((activeTasks) => {
+        const picked = (activeTasks || []).find((item) => item._id === paramTaskId);
+        setForm({
+          ...emptyForm,
+          title: picked ? `Follow up: ${picked.title}` : '',
+          userId: currentUserId,
+          linkType: 'task',
+          taskId: paramTaskId,
+          reminderPreset: 'custom',
+          customRemindAt: defaultFutureLocal(),
+        });
+      })
+      .catch(() => {});
+    setSearchParams({ tab: 'reminders' }, { replace: true });
+  }, [paramTaskId, loading]);
 
   useLiveSync(() => {
     loadCore().catch(() => {});

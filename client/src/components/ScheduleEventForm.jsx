@@ -2,7 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import api from '../api/axios';
+import { useAuth } from '../context/AuthContext';
 import { isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
+import { roleLabel, userIdOf } from '../utils/taskUi';
 
 const emptyForm = {
   title: '',
@@ -12,6 +14,7 @@ const emptyForm = {
   endAt: '',
   location: '',
   isPrivate: false,
+  participants: [],
   reminderPreset: 'none',
   customRemindAt: '',
 };
@@ -44,13 +47,29 @@ const buildDefaultWindow = (dateKey) => {
 const ScheduleEventForm = ({
   event,
   defaultDate,
+  prefill = null,
   canTogglePrivate = true,
   onSaved,
   onCancel,
   compact = false,
 }) => {
+  const { user, isBoss } = useAuth();
   const [form, setForm] = useState(emptyForm);
+  const [otherUsers, setOtherUsers] = useState([]);
   const [saving, setSaving] = useState(false);
+
+  const currentUserId = userIdOf(user);
+  const isOwner = !event || userIdOf(event.userId) === currentUserId;
+
+  useEffect(() => {
+    api
+      .get('/users')
+      .then(({ data }) => {
+        const list = (data.users || []).filter((item) => item.id !== currentUserId);
+        setOtherUsers(list);
+      })
+      .catch(() => {});
+  }, [currentUserId]);
 
   useEffect(() => {
     if (event) {
@@ -62,6 +81,7 @@ const ScheduleEventForm = ({
         endAt: isoToIstLocal(event.endAt),
         location: event.location || '',
         isPrivate: Boolean(event.isPrivate),
+        participants: (event.participants || []).map((p) => userIdOf(p)).filter(Boolean),
         reminderPreset: 'none',
         customRemindAt: '',
       });
@@ -71,10 +91,13 @@ const ScheduleEventForm = ({
     const defaults = buildDefaultWindow(defaultDate);
     setForm({
       ...emptyForm,
+      title: prefill?.title || '',
+      description: prefill?.description || '',
+      eventType: prefill?.eventType || 'MEETING',
       startAt: defaults.startAt,
       endAt: defaults.endAt,
     });
-  }, [event, defaultDate]);
+  }, [event, defaultDate, prefill]);
 
   const updateField = (field) => (changeEvent) => {
     const value = changeEvent.target.type === 'checkbox' ? changeEvent.target.checked : changeEvent.target.value;
@@ -89,6 +112,20 @@ const ScheduleEventForm = ({
         }
       }
       return next;
+    });
+  };
+
+  const toggleParticipant = (id) => {
+    setForm((current) => {
+      const exists = current.participants.includes(id);
+      const nextParticipants = exists
+        ? current.participants.filter((item) => item !== id)
+        : [...current.participants, id];
+      return {
+        ...current,
+        participants: nextParticipants,
+        isPrivate: nextParticipants.length ? false : current.isPrivate,
+      };
     });
   };
 
@@ -128,7 +165,8 @@ const ScheduleEventForm = ({
       startAt: startIso,
       endAt: endIso,
       location: form.location,
-      ...(canTogglePrivate ? { isPrivate: form.isPrivate } : {}),
+      ...(isOwner ? { participants: form.participants } : {}),
+      ...(canTogglePrivate && !form.participants.length ? { isPrivate: form.isPrivate } : {}),
       reminderPreset: form.reminderPreset,
       customRemindAt: form.reminderPreset === 'custom' ? istLocalToIso(form.customRemindAt) : null,
     };
@@ -191,16 +229,48 @@ const ScheduleEventForm = ({
           <input type="datetime-local" value={form.endAt} onChange={updateField('endAt')} className={fieldClass} required />
         </label>
       </div>
-      {canTogglePrivate ? (
+
+      {isOwner && otherUsers.length > 0 ? (
+        <fieldset className="rounded-lg border border-slate-200 p-3">
+          <legend className="px-1 text-xs font-medium text-slate-600">
+            {isBoss ? 'Include & notify Business Head (optional)' : 'Include & notify Admin (optional)'}
+          </legend>
+          <div className="mt-1 flex flex-wrap gap-3">
+            {otherUsers.map((item) => {
+              const checked = form.participants.includes(item.id);
+              return (
+                <label key={item.id} className="inline-flex items-center gap-2 text-sm text-slate-700">
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={() => toggleParticipant(item.id)}
+                  />
+                  <span>
+                    {item.name} · {roleLabel(item.role)}
+                  </span>
+                </label>
+              );
+            })}
+          </div>
+          {form.participants.length > 0 ? (
+            <p className="mt-1.5 text-xs text-slate-500">
+              Invited participants see this on their own calendar and receive an alert.
+            </p>
+          ) : null}
+        </fieldset>
+      ) : null}
+
+      {canTogglePrivate && !form.participants.length ? (
         <label className="flex items-center gap-2 text-sm text-slate-700">
           <input type="checkbox" checked={form.isPrivate} onChange={updateField('isPrivate')} />
           Private (hidden from shared calendar view)
         </label>
-      ) : (
+      ) : !canTogglePrivate ? (
         <p className="text-xs text-slate-500">
           Editing shared item owned by {event?.userId?.name || 'Business Head'}. Visibility can only be changed by its owner.
         </p>
-      )}
+      ) : null}
+
       {!event ? (
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
@@ -230,7 +300,7 @@ const ScheduleEventForm = ({
       ) : (
         <p className="text-xs text-slate-500">
           Manage reminders for this event in{' '}
-          <Link to="/reminders?tab=reminders" className="underline text-slate-700">
+          <Link to="/reminders?tab=reminders" className="text-slate-700 underline">
             Reminders
           </Link>
           .

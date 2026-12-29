@@ -37,6 +37,12 @@ const scheduleEventSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    participants: [
+      {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: 'User',
+      },
+    ],
   },
   { timestamps: true }
 );

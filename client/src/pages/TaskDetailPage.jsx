@@ -1,14 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Download, Paperclip, Pencil } from 'lucide-react';
+import { BellPlus, CalendarPlus, Download, Paperclip, Pencil } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
-import { formatISTDateTime } from '../utils/dateUtils';
+import { formatISTDateTime, toISTDateKey } from '../utils/dateUtils';
 import {
   activityLabel,
   displayStatusClass,
@@ -419,6 +419,27 @@ const TaskDetailPage = () => {
               )}
               {task.status === 'CANCELLED' && (
                 <p className="text-xs text-slate-500">This task has been cancelled.</p>
+              )}
+
+              {task.status !== 'CANCELLED' && !task.isArchived && (
+                <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-3">
+                  <Link
+                    to={`/schedule?date=${toISTDateKey(task.dueAt || task.startAt || new Date())}&taskId=${task._id}`}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                  >
+                    <CalendarPlus size={13} />
+                    Schedule time
+                  </Link>
+                  {!['COMPLETED', 'REVIEWED'].includes(task.status) && (
+                    <Link
+                      to={`/reminders?tab=reminders&taskId=${task._id}`}
+                      className="inline-flex items-center gap-1.5 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                    >
+                      <BellPlus size={13} />
+                      Set reminder
+                    </Link>
+                  )}
+                </div>
               )}
 
             </div>
