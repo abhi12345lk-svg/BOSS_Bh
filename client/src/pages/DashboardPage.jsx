@@ -7,7 +7,7 @@ import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import DashboardDailySummary from '../components/DashboardDailySummary';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, formatISTTime, toISTDateKey } from '../utils/dateUtils';
-import { displayStatusClass, displayTaskStatus } from '../utils/taskUi';
+import { displayStatusClass, displayTaskStatus, priorityClass } from '../utils/taskUi';
 
 const eventTypeLabel = (eventType) =>
   ({
@@ -218,16 +218,28 @@ const DashboardPage = () => {
 
                   {pendingReviews.length > 0 && (
                     <div className="space-y-2">
-                      <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
-                        Awaiting approval
-                      </p>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-semibold uppercase tracking-wide text-emerald-700">
+                          Awaiting approval
+                        </p>
+                        {pendingReviews.length > 5 && (
+                          <Link to="/tasks?view=awaiting_approval" className="text-xs text-slate-600 underline">
+                            View all ({pendingReviews.length})
+                          </Link>
+                        )}
+                      </div>
                       {pendingReviews.slice(0, 5).map((task) => (
                         <Link
                           key={task._id}
                           to={`/tasks/${task._id}`}
                           className="block rounded-lg border border-slate-100 p-3 hover:bg-slate-50"
                         >
-                          <p className="text-sm font-medium text-slate-900">{task.title}</p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-sm font-medium text-slate-900">{task.title}</p>
+                            <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${priorityClass(task.priority)}`}>
+                              {task.priority}
+                            </span>
+                          </div>
                           <p className="mt-0.5 text-xs text-slate-500">
                             {task.assignedTo?.name} · submitted {formatISTDateTime(task.completedAt)}
                           </p>
@@ -263,9 +275,16 @@ const DashboardPage = () => {
               <div>
                 <div className="flex items-center justify-between gap-2">
                   <h2 className="text-sm font-semibold text-slate-900">My day</h2>
-                  <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-600 underline">
-                    Schedule
-                  </Link>
+                  <div className="flex items-center gap-3">
+                    {pendingToday.length > 3 && (
+                      <Link to="/tasks?view=personal" className="text-xs font-medium text-slate-600 underline">
+                        My tasks ({pendingToday.length})
+                      </Link>
+                    )}
+                    <Link to={`/schedule?date=${todayKey}`} className="text-xs font-medium text-slate-600 underline">
+                      Schedule
+                    </Link>
+                  </div>
                 </div>
 
                 <div className="mt-3 space-y-2">
@@ -348,7 +367,11 @@ const DashboardPage = () => {
                         className="block rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
                       >
                         <p className="truncate text-sm font-medium text-slate-900">{reminder.title}</p>
-                        <p className="text-xs text-slate-500">{formatISTDateTime(reminder.remindAt)}</p>
+                        <p className="text-xs text-slate-500">
+                          {formatISTDateTime(reminder.remindAt)}
+                          {reminder.taskId?.title ? ` · Task: ${reminder.taskId.title}` : ''}
+                          {reminder.eventId?.title ? ` · Event: ${reminder.eventId.title}` : ''}
+                        </p>
                       </Link>
                     ))}
                   </div>
@@ -466,6 +489,9 @@ const DashboardPage = () => {
             <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
               <p className="text-xs text-slate-500">Awaiting approval</p>
               <p className="mt-2 text-2xl font-semibold text-emerald-700">{data.awaitingApprovalCount ?? 0}</p>
+              <p className="mt-1 text-[11px] text-slate-500">
+                {data.completedTasksCount ?? 0} completed &amp; approved
+              </p>
             </Link>
           </section>
 
@@ -473,9 +499,14 @@ const DashboardPage = () => {
             <article className="page-card p-5">
               <div className="flex items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold text-slate-900">My tasks today</h2>
-                <Link to="/tasks?view=sent_requests" className="text-xs font-medium text-slate-600 underline">
-                  Sent requests
-                </Link>
+                <div className="flex items-center gap-3">
+                  <Link to="/tasks?view=my" className="text-xs font-medium text-slate-600 underline">
+                    All tasks
+                  </Link>
+                  <Link to="/tasks?view=sent_requests" className="text-xs font-medium text-slate-600 underline">
+                    Sent requests
+                  </Link>
+                </div>
               </div>
               <div className="mt-3 space-y-2.5">
                 {pendingToday.length === 0 ? (
@@ -491,9 +522,14 @@ const DashboardPage = () => {
                     >
                       <div className="flex items-center justify-between gap-2">
                         <p className="truncate text-sm font-medium text-slate-900">{task.title}</p>
-                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] font-medium ${displayStatusClass(task)}`}>
-                          {displayTaskStatus(task)}
-                        </span>
+                        <div className="flex shrink-0 items-center gap-1.5">
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] ${priorityClass(task.priority)}`}>
+                            {task.priority}
+                          </span>
+                          <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium ${displayStatusClass(task)}`}>
+                            {displayTaskStatus(task)}
+                          </span>
+                        </div>
                       </div>
                       <p className="mt-1 text-xs text-slate-500">
                         {task.dueAt ? `Due ${formatISTDateTime(task.dueAt)}` : 'No due date'}
@@ -570,7 +606,11 @@ const DashboardPage = () => {
                         className="block rounded-lg border border-slate-100 p-2.5 hover:bg-slate-50"
                       >
                         <p className="truncate text-sm font-medium text-slate-900">{reminder.title}</p>
-                        <p className="text-xs text-slate-500">{formatISTDateTime(reminder.remindAt)}</p>
+                        <p className="text-xs text-slate-500">
+                          {formatISTDateTime(reminder.remindAt)}
+                          {reminder.taskId?.title ? ` · Task: ${reminder.taskId.title}` : ''}
+                          {reminder.eventId?.title ? ` · Event: ${reminder.eventId.title}` : ''}
+                        </p>
                       </Link>
                     ))}
                   </div>

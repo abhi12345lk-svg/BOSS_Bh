@@ -29,6 +29,7 @@ const isTaskActiveOnDate = (task, start, end, now = new Date()) => {
   const startAt = task.startAt ? new Date(task.startAt) : null;
   if (due && due >= start && due <= end) return true;
   if (startAt && startAt >= start && startAt <= end) return true;
+  if (startAt && due && startAt <= end && due >= start) return true;
   if (due && due < now) return true;
   return false;
 };

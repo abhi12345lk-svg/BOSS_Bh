@@ -48,6 +48,7 @@ const getDashboard = async (req, res) => {
           $or: [
             { dueAt: { $gte: start, $lte: end } },
             { startAt: { $gte: start, $lte: end } },
+            { startAt: { $lte: end }, dueAt: { $gte: start } },
             { dueAt: { $lt: now } },
           ],
         }).sort({ dueAt: 1, priority: 1 })
