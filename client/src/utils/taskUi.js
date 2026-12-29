@@ -1,8 +1,8 @@
 export const userIdOf = (value) => String(value?.id || value?._id || value || '');
 
-export const roleLabel = (role) => (role === 'BOSS' ? 'Admin' : 'Business Head');
+export const roleLabel = (role) => (role === 'BOSS' ? 'Admin' : 'Employee');
 
-export const panelLabel = (role) => (role === 'BOSS' ? 'Admin panel' : 'Business Head panel');
+export const panelLabel = (role) => (role === 'BOSS' ? 'Admin panel' : 'Employee panel');
 
 export const statusLabel = (status) =>
   ({

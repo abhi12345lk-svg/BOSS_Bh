@@ -25,7 +25,7 @@ const login = async (req, res) => {
     }
 
     if (role && ['BOSS', 'BUSINESS_HEAD'].includes(role) && user.role !== role) {
-      const targetLabel = user.role === 'BOSS' ? 'Admin' : 'Business Head';
+      const targetLabel = user.role === 'BOSS' ? 'Admin' : 'Employee';
       return res.status(403).json({
         message: `This account belongs to ${targetLabel}. Select ${targetLabel} above to sign in.`,
       });

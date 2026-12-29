@@ -14,7 +14,7 @@ const accounts = [
     role: 'BOSS',
   },
   {
-    name: 'INS Business Head',
+    name: 'INS Employee',
     email: 'head@inextsoftware.in',
     password: 'test',
     role: 'BUSINESS_HEAD',

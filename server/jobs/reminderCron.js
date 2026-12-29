@@ -87,7 +87,7 @@ const notifyOverdueTasks = async (now) => {
         if (boss.notificationPrefs?.taskAlerts !== false) {
           await createNotification({
             userId: boss._id,
-            title: 'Business Head task overdue',
+            title: 'Employee task overdue',
             message: `${task.title} is overdue`,
             type: 'TASK_OVERDUE',
             skipPrefCheck: true,
@@ -132,7 +132,7 @@ const sendDailyReportReminders = async (now) => {
   if (hour < 17) return;
 
   const todayKey = getIstDateKey(now);
-  // Only Business Head submits daily work summaries.
+  // Only Employees submit daily work summaries.
   const users = await User.find({ role: 'BUSINESS_HEAD', isActive: true });
 
   for (const user of users) {

@@ -233,7 +233,7 @@ const ScheduleEventForm = ({
       {isOwner && otherUsers.length > 0 ? (
         <fieldset className="rounded-lg border border-slate-200 p-3">
           <legend className="px-1 text-xs font-medium text-slate-600">
-            {isBoss ? 'Include & notify Business Head (optional)' : 'Include & notify Admin (optional)'}
+            {isBoss ? 'Include & notify Employee (optional)' : 'Include & notify Admin (optional)'}
           </legend>
           <div className="mt-1 flex flex-wrap gap-3">
             {otherUsers.map((item) => {
@@ -267,7 +267,7 @@ const ScheduleEventForm = ({
         </label>
       ) : !canTogglePrivate ? (
         <p className="text-xs text-slate-500">
-          Editing shared item owned by {event?.userId?.name || 'Business Head'}. Visibility can only be changed by its owner.
+          Editing shared item owned by {event?.userId?.name || 'Employee'}. Visibility can only be changed by its owner.
         </p>
       ) : null}
 

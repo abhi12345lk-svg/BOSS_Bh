@@ -106,7 +106,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
       if (isEditing) {
         const assigningOther = isBoss && form.assignedTo && form.assignedTo !== userIdOf(user);
         if (assigningOther && !dueIso) {
-          toast.error('Set a due date & time when assigning tasks to Business Head');
+          toast.error('Set a due date & time when assigning tasks to Employees');
           setSubmitting(false);
           return;
         }
@@ -138,7 +138,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
       const selfId = userIdOf(user);
       const assigningOthers = isBoss && assignees.some((id) => id !== selfId);
       if (assigningOthers && !dueIso) {
-        toast.error('Set a due date & time when assigning tasks to Business Head');
+        toast.error('Set a due date & time when assigning tasks to Employees');
         setSubmitting(false);
         return;
       }
@@ -241,7 +241,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssign
             <fieldset className="block">
               <legend className="mb-2 text-sm font-medium text-slate-700">Assign to</legend>
               <p className="mb-2 text-xs text-slate-500">
-                Select Admin (personal), Business Head, or both. Each assignee gets their own task.
+                Select Admin (personal), Employees, or both. Each assignee gets their own task.
               </p>
               <div className="max-h-36 space-y-2 overflow-y-auto rounded-md border border-slate-200 p-3">
                 {users.map((item) => {

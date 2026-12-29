@@ -79,7 +79,7 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
                 : status === 'DELAYED'
                   ? 'Reason for delay'
                   : status === 'SEND_BACK'
-                    ? 'Feedback for Business Head'
+                    ? 'Feedback for Employee'
                     : 'Progress remark'}
             </span>
             <textarea

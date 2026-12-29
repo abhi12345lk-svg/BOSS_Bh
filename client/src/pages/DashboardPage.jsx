@@ -75,7 +75,7 @@ const DashboardPage = () => {
     try {
       await api.post(`/reports/${reportId}/comment`, { comment });
       setFeedbackDraft('');
-      toast.success('Feedback sent to Business Head');
+      toast.success('Feedback sent to Employee');
       emitSync();
       await loadDashboard({ silent: true });
     } catch (error) {
@@ -112,7 +112,7 @@ const DashboardPage = () => {
       <div className="page-card flex flex-col gap-3 p-5 sm:flex-row sm:items-center sm:justify-between">
         <div>
           <p className="text-xs font-medium uppercase tracking-wide text-slate-500">
-            {isBoss ? 'Admin dashboard · IST' : 'Business Head dashboard · IST'}
+            {isBoss ? 'Admin dashboard · IST' : 'Employee dashboard · IST'}
           </p>
           <p className="mt-1 text-xl font-semibold tracking-tight text-slate-900">
             Welcome back, {user?.name}
@@ -127,11 +127,11 @@ const DashboardPage = () => {
           </Link>
           {isBoss ? (
             <Link
-              to="/business-heads?add=1"
+              to="/employees?add=1"
               className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3.5 py-2 text-sm font-medium text-slate-700 hover:bg-slate-50"
             >
               <UserPlus size={15} />
-              Add BH
+              Add Employee
             </Link>
           ) : (
             <Link
@@ -152,7 +152,7 @@ const DashboardPage = () => {
               <p className="mt-2 text-2xl font-semibold text-slate-900">{pendingToday.length}</p>
             </Link>
             <Link to="/tasks?view=assigned" className="page-card p-4 transition hover:border-slate-300">
-              <p className="text-xs text-slate-500">BH active tasks</p>
+              <p className="text-xs text-slate-500">Employee active tasks</p>
               <p className="mt-2 text-2xl font-semibold text-blue-700">{data.pendingTasksCount}</p>
             </Link>
             <Link to="/tasks?view=awaiting_approval" className="page-card p-4 transition hover:border-slate-300">
@@ -160,7 +160,7 @@ const DashboardPage = () => {
               <p className="mt-2 text-2xl font-semibold text-emerald-700">{pendingReviews.length}</p>
             </Link>
             <Link to="/tasks?view=overdue" className="page-card p-4 transition hover:border-slate-300">
-              <p className="text-xs text-slate-500">BH overdue</p>
+              <p className="text-xs text-slate-500">Employee overdue</p>
               <p className="mt-2 text-2xl font-semibold text-red-700">{data.overdueTasksCount ?? 0}</p>
             </Link>
           </section>
@@ -176,14 +176,14 @@ const DashboardPage = () => {
 
               {!hasActionItems ? (
                 <p className="mt-4 rounded-lg border border-dashed border-slate-200 bg-slate-50 px-4 py-6 text-center text-sm text-slate-500">
-                  All caught up — no approvals, revised deadlines, or BH requests pending.
+                  All caught up — no approvals, revised deadlines, or Employee requests pending.
                 </p>
               ) : (
                 <div className="mt-4 space-y-4">
                   {pendingTaskRequests.length > 0 && (
                     <div className="space-y-2">
                       <p className="text-xs font-semibold uppercase tracking-wide text-amber-700">
-                        Task requests from BH
+                        Task requests from Employees
                       </p>
                       {pendingTaskRequests.map((task) => (
                         <div key={task._id} className="space-y-2 rounded-lg border border-slate-100 p-3">
@@ -192,7 +192,7 @@ const DashboardPage = () => {
                               {task.title}
                             </Link>
                             <p className="mt-0.5 text-xs text-slate-500">
-                              From {task.assignedBy?.name || 'Business Head'} · {formatISTDateTime(task.createdAt)}
+                              From {task.assignedBy?.name || 'Employee'} · {formatISTDateTime(task.createdAt)}
                             </p>
                           </div>
                           <div className="flex gap-2">
@@ -383,13 +383,13 @@ const DashboardPage = () => {
           <article id="daily-submissions" className="page-card p-5">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Business Heads</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Employees</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   Daily summaries submitted today: {submittedDailyCount}/{bhRows.length}
                 </p>
               </div>
-              <Link to="/business-heads" className="text-xs font-medium text-slate-700 underline">
-                Manage Business Heads
+              <Link to="/employees" className="text-xs font-medium text-slate-700 underline">
+                Manage Employees
               </Link>
             </div>
 
@@ -408,7 +408,7 @@ const DashboardPage = () => {
                   {bhRows.length === 0 && (
                     <tr>
                       <td colSpan={5} className="py-3 text-sm text-slate-500">
-                        No active Business Head account.
+                        No active Employee account.
                       </td>
                     </tr>
                   )}
@@ -683,7 +683,7 @@ const DashboardPage = () => {
                   onChange={(event) => setFeedbackDraft(event.target.value)}
                   rows={2}
                   required
-                  placeholder="Write feedback or instructions for the Business Head"
+                  placeholder="Write feedback or instructions for the Employee"
                   className="ins-field min-h-[4rem] resize-y text-sm"
                 />
                 <div className="flex justify-end gap-2">

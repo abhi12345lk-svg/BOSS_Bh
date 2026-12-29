@@ -141,7 +141,7 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'sent_requests') {
       if (req.user.role === 'BOSS') {
-        return res.status(403).json({ message: 'Use the Requests tab to review Business Head requests' });
+        return res.status(403).json({ message: 'Use the Requests tab to review Employee requests' });
       }
       filter.assignedBy = req.user._id;
       filter.isRequest = true;
@@ -357,7 +357,7 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
 
     if (user.role === 'BOSS') {
       if (!['BOSS', 'BUSINESS_HEAD'].includes(assignee.role)) {
-        return { error: 'Admin can assign tasks only to Admin or Business Head accounts', status: 400 };
+        return { error: 'Admin can assign tasks only to Admin or Employee accounts', status: 400 };
       }
     } else if (user.role === 'BUSINESS_HEAD') {
       if (idsEqual(assignee._id, user._id)) {
@@ -369,7 +369,7 @@ const buildAssigneePlan = async (user, assignedTo, assignedToIds) => {
         isRequest = true;
         requestStatus = 'PENDING';
       } else {
-        return { error: 'Business Head can create personal tasks or send a request to the Admin', status: 403 };
+        return { error: 'Employee can create personal tasks or send a request to the Admin', status: 403 };
       }
     }
 
@@ -414,7 +414,7 @@ const createTask = async (req, res) => {
       planResult.plans.some((plan) => !idsEqual(plan.assignee._id, req.user._id));
 
     if (assigningOthers && !parsedDueAt) {
-      return res.status(400).json({ message: 'Set a due date & time when assigning tasks to Business Head' });
+      return res.status(400).json({ message: 'Set a due date & time when assigning tasks to Employees' });
     }
 
     const normalizedPreset = String(reminderPreset || 'none').toLowerCase();
@@ -579,7 +579,7 @@ const updateTask = async (req, res) => {
       if (isBoss) {
         task.assignedTo = assignee._id;
       } else if (!idsEqual(assignee._id, req.user._id)) {
-        return res.status(403).json({ message: 'Business Head cannot reassign a task to the Admin' });
+        return res.status(403).json({ message: 'Employee cannot reassign a task to the Admin' });
       } else {
         task.assignedTo = assignee._id;
       }

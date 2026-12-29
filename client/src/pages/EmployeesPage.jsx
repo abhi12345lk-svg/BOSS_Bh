@@ -6,14 +6,14 @@ import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 
-const emptyBhForm = {
+const emptyEmployeeForm = {
   name: '',
   email: '',
   password: '',
   confirmPassword: '',
 };
 
-const BusinessHeadsPage = () => {
+const EmployeesPage = () => {
   const { isBoss } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [users, setUsers] = useState([]);
@@ -22,7 +22,7 @@ const BusinessHeadsPage = () => {
   const [statusFilter, setStatusFilter] = useState('all');
   const [modalOpen, setModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState(null);
-  const [form, setForm] = useState(emptyBhForm);
+  const [form, setForm] = useState(emptyEmployeeForm);
   const [saving, setSaving] = useState(false);
 
   const loadUsers = async ({ silent = false } = {}) => {
@@ -32,7 +32,7 @@ const BusinessHeadsPage = () => {
       setTodayKey(data.todayKey || '');
     } catch (error) {
       if (!silent) {
-        toast.error(error.response?.data?.message || 'Unable to load Business Head accounts');
+        toast.error(error.response?.data?.message || 'Unable to load Employee accounts');
       }
     } finally {
       if (!silent) setLoading(false);
@@ -52,7 +52,7 @@ const BusinessHeadsPage = () => {
   useEffect(() => {
     if (isBoss && searchParams.get('add') === '1') {
       setEditingUser(null);
-      setForm(emptyBhForm);
+      setForm(emptyEmployeeForm);
       setModalOpen(true);
       setSearchParams({}, { replace: true });
     }
@@ -73,7 +73,7 @@ const BusinessHeadsPage = () => {
 
   const openCreateModal = () => {
     setEditingUser(null);
-    setForm(emptyBhForm);
+    setForm(emptyEmployeeForm);
     setModalOpen(true);
   };
 
@@ -103,16 +103,16 @@ const BusinessHeadsPage = () => {
           email: form.email,
           ...(form.password ? { password: form.password } : {}),
         });
-        toast.success('Business Head account updated');
+        toast.success('Employee account updated');
       } else {
         await api.post('/settings/users', {
           name: form.name,
           email: form.email,
           password: form.password,
         });
-        toast.success('Business Head account created');
+        toast.success('Employee account created');
       }
-      setForm(emptyBhForm);
+      setForm(emptyEmployeeForm);
       setEditingUser(null);
       setModalOpen(false);
       emitSync();
@@ -120,7 +120,7 @@ const BusinessHeadsPage = () => {
     } catch (error) {
       toast.error(
         error.response?.data?.message ||
-          (editingUser ? 'Unable to update Business Head account' : 'Unable to create Business Head account')
+          (editingUser ? 'Unable to update Employee account' : 'Unable to create Employee account')
       );
     } finally {
       setSaving(false);
@@ -152,9 +152,9 @@ const BusinessHeadsPage = () => {
     <div className="space-y-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Business Heads</h1>
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Employees</h1>
           <p className="mt-1 text-sm text-slate-500">
-            Add Business Head accounts, control login access, and review workload{todayKey ? ` (${todayKey} IST)` : ''}.
+            Add Employee accounts, control login access, and review workload{todayKey ? ` (${todayKey} IST)` : ''}.
           </p>
         </div>
         <button
@@ -163,7 +163,7 @@ const BusinessHeadsPage = () => {
           className="ins-touch-btn inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
           <UserPlus size={16} />
-          Add Business Head
+          Add Employee
         </button>
       </div>
 
@@ -211,17 +211,17 @@ const BusinessHeadsPage = () => {
 
       <section className="page-card p-4 sm:p-5">
         {loading ? (
-          <p className="text-sm text-slate-500">Loading Business Head accounts…</p>
+          <p className="text-sm text-slate-500">Loading Employee accounts…</p>
         ) : filteredUsers.length === 0 ? (
           <p className="py-6 text-center text-sm text-slate-500">
-            {statusFilter === 'all' ? 'No Business Head accounts yet.' : 'No accounts match this filter.'}
+            {statusFilter === 'all' ? 'No Employee accounts yet.' : 'No accounts match this filter.'}
           </p>
         ) : (
           <div className="ins-table-scroll">
             <table className="min-w-[44rem] w-full text-left text-sm">
               <thead className="text-xs uppercase tracking-wide text-slate-500">
                 <tr>
-                  <th className="pb-3 pr-4 font-medium">Business Head</th>
+                  <th className="pb-3 pr-4 font-medium">Employee</th>
                   <th className="pb-3 pr-4 font-medium">Status</th>
                   <th className="pb-3 pr-4 font-medium">Active tasks</th>
                   <th className="pb-3 pr-4 font-medium">Overdue</th>
@@ -301,7 +301,7 @@ const BusinessHeadsPage = () => {
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
                 <h2 className="text-base font-semibold text-slate-900">
-                  {editingUser ? 'Edit Business Head' : 'Add Business Head'}
+                  {editingUser ? 'Edit Employee' : 'Add Employee'}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {editingUser
@@ -384,7 +384,7 @@ const BusinessHeadsPage = () => {
                   disabled={saving}
                   className="rounded-md bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                 >
-                  {saving ? 'Saving…' : editingUser ? 'Save changes' : 'Create Business Head'}
+                  {saving ? 'Saving…' : editingUser ? 'Save changes' : 'Create Employee'}
                 </button>
               </div>
             </form>
@@ -395,4 +395,4 @@ const BusinessHeadsPage = () => {
   );
 };
 
-export default BusinessHeadsPage;
+export default EmployeesPage;

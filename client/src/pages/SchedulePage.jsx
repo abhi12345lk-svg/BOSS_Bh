@@ -89,7 +89,7 @@ const SchedulePage = () => {
 
   const currentUserId = userIdOf(user);
   const canAddOwn = view === 'own';
-  const otherRoleLabel = isBoss ? 'Business Head' : 'Admin';
+  const otherRoleLabel = isBoss ? 'Employee' : 'Admin';
 
   const syncUrl = (nextDate, nextView) => {
     const params = {};
@@ -347,7 +347,7 @@ const SchedulePage = () => {
         <div>
           <h1 className="text-lg font-semibold tracking-tight text-slate-900">Schedule</h1>
           <p className="mt-0.5 hidden max-w-lg text-xs text-slate-500 sm:block">
-            IST calendar · {isBoss ? 'Admin' : 'Business Head'} · shared = non-private {otherRoleLabel} items
+            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared = non-private {otherRoleLabel} items
           </p>
         </div>
         {canAddOwn && (
@@ -436,12 +436,12 @@ const SchedulePage = () => {
               <div className="flex flex-wrap gap-2">
                 {isBoss && view === 'other' && bhUsers.length > 1 ? (
                   <select
-                    aria-label="Filter shared calendar by Business Head"
+                    aria-label="Filter shared calendar by Employee"
                     value={sharedUserFilter}
                     onChange={(event) => setSharedUserFilter(event.target.value)}
                     className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-slate-900"
                   >
-                    <option value="">All Business Heads</option>
+                    <option value="">All Employees</option>
                     {bhUsers.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}

@@ -202,7 +202,7 @@ const listManagedUsers = async (req, res) => {
 const createBusinessHead = async (req, res) => {
   try {
     if (req.user.role !== 'BOSS') {
-      return res.status(403).json({ message: 'Only the Admin can add Business Head accounts' });
+      return res.status(403).json({ message: 'Only the Admin can add Employee accounts' });
     }
 
     const name = String(req.body.name || '').trim();
@@ -260,7 +260,7 @@ const createBusinessHead = async (req, res) => {
       return res.status(409).json({ message: 'An account with this email already exists' });
     }
     console.error(error);
-    return res.status(500).json({ message: 'Unable to add Business Head account' });
+    return res.status(500).json({ message: 'Unable to add Employee account' });
   }
 };
 
@@ -275,7 +275,7 @@ const toggleUserActive = async (req, res) => {
       return res.status(404).json({ message: 'User not found' });
     }
     if (user.role !== 'BUSINESS_HEAD') {
-      return res.status(400).json({ message: 'Only the Business Head account can be toggled' });
+      return res.status(400).json({ message: 'Only Employee accounts can be toggled' });
     }
 
     user.isActive = !user.isActive;
@@ -305,15 +305,15 @@ const toggleUserActive = async (req, res) => {
 const updateBusinessHead = async (req, res) => {
   try {
     if (req.user.role !== 'BOSS') {
-      return res.status(403).json({ message: 'Only the Admin can edit Business Head accounts' });
+      return res.status(403).json({ message: 'Only the Admin can edit Employee accounts' });
     }
 
     const user = await User.findById(req.params.id);
     if (!user) {
-      return res.status(404).json({ message: 'Business Head account not found' });
+      return res.status(404).json({ message: 'Employee account not found' });
     }
     if (user.role !== 'BUSINESS_HEAD') {
-      return res.status(400).json({ message: 'Only Business Head accounts can be edited here' });
+      return res.status(400).json({ message: 'Only Employee accounts can be edited here' });
     }
 
     const name = String(req.body.name || '').trim();
@@ -365,7 +365,7 @@ const updateBusinessHead = async (req, res) => {
       return res.status(409).json({ message: 'An account with this email already exists' });
     }
     console.error(error);
-    return res.status(500).json({ message: 'Unable to update Business Head account' });
+    return res.status(500).json({ message: 'Unable to update Employee account' });
   }
 };
 

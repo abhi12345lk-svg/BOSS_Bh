@@ -158,7 +158,7 @@ const SettingsPage = () => {
     ['taskAlerts', 'Task alerts', 'Assignments, status changes, delays, comments, and overdue warnings'],
     ['meetingAlerts', 'Meeting & event alerts', 'Reminders linked to your scheduled meetings and calls'],
     isBoss
-      ? ['dailyReportReminder', 'Business Head daily summary alerts', 'Notify when Business Head submits today’s summary']
+      ? ['dailyReportReminder', 'Employee daily summary alerts', 'Notify when an Employee submits today’s summary']
       : ['dailyReportReminder', 'Daily summary reminder', 'Remind me at 5:00 PM IST if today’s summary is pending'],
   ];
 
@@ -329,7 +329,7 @@ const SettingsPage = () => {
                 <Users size={18} />
               </div>
               <div>
-                <h2 className="text-sm font-semibold text-slate-900">Business Head management</h2>
+                <h2 className="text-sm font-semibold text-slate-900">Employee management</h2>
                 <p className="mt-0.5 text-xs text-slate-500">
                   {bhSummary.active} active · {bhSummary.total} total. Add new accounts or control login access.
                 </p>
@@ -337,13 +337,13 @@ const SettingsPage = () => {
             </div>
             <div className="flex flex-wrap gap-2">
               <Link
-                to="/business-heads?add=1"
+                to="/employees?add=1"
                 className="rounded-md bg-slate-900 px-3 py-2 text-xs font-medium text-white hover:bg-slate-800"
               >
-                Add Business Head
+                Add Employee
               </Link>
               <Link
-                to="/business-heads"
+                to="/employees"
                 className="rounded-md border border-slate-200 px-3 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50"
               >
                 Manage all

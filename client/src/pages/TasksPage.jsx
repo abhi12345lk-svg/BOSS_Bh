@@ -13,7 +13,7 @@ import { displayStatusClass, displayTaskStatus, priorityClass, userIdOf } from '
 
 const adminTabs = [
   { id: 'all', label: 'All', short: 'All' },
-  { id: 'assigned', label: 'Assigned to BH', short: 'BH' },
+  { id: 'assigned', label: 'Assigned to Employees', short: 'Employees' },
   { id: 'personal', label: 'My personal', short: 'Personal' },
   { id: 'today', label: 'Today', short: 'Today' },
   { id: 'upcoming', label: 'Upcoming', short: 'Upcoming' },
@@ -210,7 +210,7 @@ const TasksPage = () => {
           </h1>
           <p className="mt-1 text-sm text-slate-500">
             {isBoss
-              ? 'Create personal work, assign to Business Head, review remarks, and approve completions.'
+              ? 'Create personal work, assign to Employees, review remarks, and approve completions.'
               : 'Track assigned work, manage personal tasks, send requests to Admin, and update status.'}
           </p>
         </div>
@@ -302,12 +302,12 @@ const TasksPage = () => {
 
         {isBoss && bhUsers.length > 1 && !['personal', 'requests'].includes(activeTab) ? (
           <select
-            aria-label="Filter by Business Head"
+            aria-label="Filter by Employee"
             value={assigneeFilter}
             onChange={(event) => updateParams(activeTab, priorityFilter, event.target.value)}
             className="ins-field shrink-0 sm:w-52"
           >
-            <option value="">All Business Heads</option>
+            <option value="">All Employees</option>
             {bhUsers.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name}
