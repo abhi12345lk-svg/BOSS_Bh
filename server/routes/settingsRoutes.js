@@ -12,6 +12,7 @@ const {
   createBusinessHead,
   updateBusinessHead,
   toggleUserActive,
+  deleteBusinessHead,
 } = require('../controllers/settingsController');
 
 const router = express.Router();
@@ -26,5 +27,6 @@ router.get('/users', authorizeRoles('BOSS'), listManagedUsers);
 router.post('/users', authorizeRoles('BOSS'), createBusinessHead);
 router.put('/users/:id', userId, authorizeRoles('BOSS'), updateBusinessHead);
 router.patch('/users/:id/toggle', userId, authorizeRoles('BOSS'), toggleUserActive);
+router.delete('/users/:id', userId, authorizeRoles('BOSS'), deleteBusinessHead);
 
 module.exports = router;

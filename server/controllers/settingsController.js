@@ -1,7 +1,11 @@
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Task = require('../models/Task');
+const TaskComment = require('../models/TaskComment');
+const ScheduleEvent = require('../models/ScheduleEvent');
+const Reminder = require('../models/Reminder');
 const DailyReport = require('../models/DailyReport');
+const Notification = require('../models/Notification');
 const { getIstDateKey } = require('../utils/dateRange');
 const { ACTIVE_STATUSES, COMPLETED_STATUSES } = require('../utils/taskHelpers');
 const { logActivity } = require('../utils/activityLogger');
@@ -369,6 +373,65 @@ const updateBusinessHead = async (req, res) => {
   }
 };
 
+const deleteBusinessHead = async (req, res) => {
+  try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can delete Employee accounts' });
+    }
+
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ message: 'Employee account not found' });
+    }
+    if (user.role !== 'BUSINESS_HEAD' || String(user._id) === String(req.user._id)) {
+      return res.status(400).json({ message: 'Only Employee accounts can be deleted' });
+    }
+
+    const [employeeTasks, employeeEvents] = await Promise.all([
+      Task.find({ $or: [{ assignedTo: user._id }, { assignedBy: user._id }] }).select('_id'),
+      ScheduleEvent.find({ userId: user._id }).select('_id'),
+    ]);
+
+    const taskIds = employeeTasks.map((doc) => doc._id);
+    const eventIds = employeeEvents.map((doc) => doc._id);
+
+    const commentOr = [{ userId: user._id }];
+    if (taskIds.length) commentOr.push({ taskId: { $in: taskIds } });
+
+    const reminderOr = [{ userId: user._id }];
+    if (taskIds.length) reminderOr.push({ taskId: { $in: taskIds } });
+    if (eventIds.length) reminderOr.push({ eventId: { $in: eventIds } });
+
+    await Promise.all([
+      TaskComment.deleteMany({ $or: commentOr }),
+      Reminder.deleteMany({ $or: reminderOr }),
+      taskIds.length ? Task.deleteMany({ _id: { $in: taskIds } }) : Promise.resolve(),
+      ScheduleEvent.deleteMany({ userId: user._id }),
+      ScheduleEvent.updateMany({ participants: user._id }, { $pull: { participants: user._id } }),
+      DailyReport.deleteMany({ userId: user._id }),
+      Notification.deleteMany({ userId: user._id }),
+    ]);
+
+    await User.deleteOne({ _id: user._id });
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'USER_DELETED',
+      entityType: 'User',
+      entityId: user._id,
+    });
+
+    return res.json({
+      message: 'Employee account deleted',
+      deletedId: String(user._id),
+      deletedTasksCount: taskIds.length,
+    });
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to delete Employee account' });
+  }
+};
+
 module.exports = {
   getSettings,
   updateProfile,
@@ -378,4 +441,5 @@ module.exports = {
   createBusinessHead,
   updateBusinessHead,
   toggleUserActive,
+  deleteBusinessHead,
 };
