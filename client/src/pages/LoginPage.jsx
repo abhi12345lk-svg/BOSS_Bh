@@ -52,6 +52,7 @@ const LoginPage = () => {
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [fieldsEditable, setFieldsEditable] = useState(false);
+  const [loginError, setLoginError] = useState('');
   const [isDark, setIsDark] = useState(readStoredTheme);
   const [submitting, setSubmitting] = useState(false);
 
@@ -59,9 +60,6 @@ const LoginPage = () => {
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSubmitting, setForgotSubmitting] = useState(false);
   const [resetMessage, setResetMessage] = useState('');
-  const [resetToken, setResetToken] = useState('');
-  const [resetNewPassword, setResetNewPassword] = useState('');
-  const [resettingPassword, setResettingPassword] = useState(false);
 
   useEffect(() => {
     document.documentElement.classList.toggle('dark', isDark);
@@ -77,14 +75,31 @@ const LoginPage = () => {
   }
 
   const signIn = async (id, pass, role) => {
+    const email = normalizeLoginId(id);
+    if (!email || !email.includes('@')) {
+      const msg = 'Please enter a valid registered email address.';
+      setLoginError(msg);
+      toast.error(msg);
+      return;
+    }
+    if (!pass) {
+      const msg = 'Please enter your password.';
+      setLoginError(msg);
+      toast.error(msg);
+      return;
+    }
+
+    setLoginError('');
     setSubmitting(true);
 
     try {
-      await login(normalizeLoginId(id), pass, role);
+      await login(email, pass, role);
       toast.success('Signed in successfully');
       navigate('/dashboard', { replace: true });
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to sign in');
+      const msg = error.response?.data?.message || 'Invalid email or password';
+      setLoginError(msg);
+      toast.error(msg);
     } finally {
       setSubmitting(false);
     }
@@ -97,49 +112,24 @@ const LoginPage = () => {
 
   const handleRoleSelect = (profile) => {
     setActiveProfile(profile);
+    setLoginError('');
   };
 
   const handleForgotPassword = async (event) => {
     event.preventDefault();
     setForgotSubmitting(true);
     setResetMessage('');
-    setResetToken('');
 
     try {
       const { data } = await api.post('/auth/forgot-password', {
         email: normalizeLoginId(forgotEmail),
       });
       setResetMessage(data.message);
-      if (data.resetToken) {
-        setResetToken(data.resetToken);
-      }
-      toast.success('Reset request submitted');
+      toast.success('Reset request recorded');
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to start password reset');
     } finally {
       setForgotSubmitting(false);
-    }
-  };
-
-  const handleResetPassword = async (event) => {
-    event.preventDefault();
-    setResettingPassword(true);
-    try {
-      const { data } = await api.post('/auth/reset-password', {
-        token: resetToken,
-        newPassword: resetNewPassword,
-      });
-      toast.success(data.message || 'Password reset successfully');
-      setPassword(resetNewPassword);
-      setLoginId(forgotEmail);
-      setResetToken('');
-      setResetNewPassword('');
-      setResetMessage('');
-      setForgotOpen(false);
-    } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to reset password');
-    } finally {
-      setResettingPassword(false);
     }
   };
 
@@ -260,6 +250,15 @@ const LoginPage = () => {
           </div>
 
           <form className="mt-6 space-y-4" autoComplete="off" onSubmit={handleLogin}>
+            {loginError ? (
+              <div
+                role="alert"
+                className="rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2.5 text-xs font-medium text-rose-700 dark:border-rose-900/70 dark:bg-rose-950/50 dark:text-rose-300"
+              >
+                {loginError}
+              </div>
+            ) : null}
+
             <div>
               <label
                 htmlFor="login-user-id"
@@ -275,7 +274,7 @@ const LoginPage = () => {
                 <input
                   id="login-user-id"
                   name="ins-portal-account"
-                  type="text"
+                  type="email"
                   value={loginId}
                   onChange={(event) => setLoginId(event.target.value)}
                   onFocus={() => setFieldsEditable(true)}
@@ -283,7 +282,7 @@ const LoginPage = () => {
                   readOnly={!fieldsEditable}
                   className="ins-field cursor-text !pl-10"
                   autoComplete="off"
-                  placeholder="Enter user ID or email"
+                  placeholder="name@company.com"
                   required
                 />
               </div>
@@ -303,8 +302,6 @@ const LoginPage = () => {
                   onClick={() => {
                     setForgotEmail(loginId);
                     setResetMessage('');
-                    setResetToken('');
-                    setResetNewPassword('');
                     setForgotOpen(true);
                   }}
                 >
@@ -380,13 +377,14 @@ const LoginPage = () => {
             <form className="mt-5 space-y-4" onSubmit={handleForgotPassword}>
               <label className="block">
                 <span className="mb-2 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                  User ID / Email
+                  Registered Email
                 </span>
                 <input
-                  type="text"
+                  type="email"
                   value={forgotEmail}
                   onChange={(event) => setForgotEmail(event.target.value)}
                   className="ins-field"
+                  placeholder="name@company.com"
                   required
                 />
               </label>
@@ -395,42 +393,12 @@ const LoginPage = () => {
                 disabled={forgotSubmitting}
                 className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
               >
-                {forgotSubmitting ? 'Sending…' : 'Send reset link'}
+                {forgotSubmitting ? 'Submitting…' : 'Request password reset'}
               </button>
             </form>
 
             {resetMessage && (
               <p className="mt-4 text-sm text-zinc-600 dark:text-zinc-300">{resetMessage}</p>
-            )}
-            {resetToken && (
-              <form
-                className="mt-4 space-y-3 border-t border-zinc-100 pt-4 dark:border-zinc-800"
-                onSubmit={handleResetPassword}
-              >
-                <p className="break-all rounded-lg border border-zinc-200 bg-zinc-50 p-2.5 text-[11px] text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
-                  Token: {resetToken}
-                </p>
-                <label className="block">
-                  <span className="mb-1.5 block text-sm font-medium text-zinc-700 dark:text-zinc-300">
-                    New password
-                  </span>
-                  <input
-                    type="password"
-                    minLength={6}
-                    value={resetNewPassword}
-                    onChange={(event) => setResetNewPassword(event.target.value)}
-                    className="ins-field"
-                    required
-                  />
-                </label>
-                <button
-                  type="submit"
-                  disabled={resettingPassword}
-                  className="inline-flex h-11 w-full items-center justify-center rounded-xl bg-zinc-950 px-4 text-sm font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-60 dark:bg-zinc-100 dark:text-zinc-950 dark:hover:bg-white"
-                >
-                  {resettingPassword ? 'Resetting…' : 'Set new password'}
-                </button>
-              </form>
             )}
           </div>
         </div>

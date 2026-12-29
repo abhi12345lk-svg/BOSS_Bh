@@ -59,7 +59,7 @@ const forgotPassword = async (req, res) => {
     }
 
     const genericMessage =
-      'If that email is registered, a password reset token has been generated. It expires in 15 minutes.';
+      'If that email is registered, password reset instructions have been processed. Contact your Admin for manual password resets.';
 
     const user = await User.findOne({ email: String(email).toLowerCase().trim() });
 
@@ -74,7 +74,6 @@ const forgotPassword = async (req, res) => {
 
     return res.json({
       message: genericMessage,
-      resetToken,
     });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to start password reset' });

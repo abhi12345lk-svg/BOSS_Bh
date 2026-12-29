@@ -19,7 +19,9 @@ const App = () => (
         <Route path="/tasks/:id" element={<TaskDetailPage />} />
         <Route path="/schedule" element={<SchedulePage />} />
         <Route path="/reminders" element={<RemindersPage />} />
-        <Route path="/employees" element={<EmployeesPage />} />
+        <Route element={<ProtectedRoute allowedRoles={['BOSS']} />}>
+          <Route path="/employees" element={<EmployeesPage />} />
+        </Route>
         <Route path="/business-heads" element={<Navigate to="/employees" replace />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
