@@ -44,9 +44,32 @@ const markAllRead = async (req, res) => {
   }
 };
 
+const deleteNotification = async (req, res) => {
+  try {
+    const deleted = await Notification.findOneAndDelete({ _id: req.params.id, userId: req.user._id });
+    if (!deleted) {
+      return res.status(404).json({ message: 'Notification not found' });
+    }
+    return res.json({ message: 'Notification deleted' });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to delete notification' });
+  }
+};
+
+const clearReadNotifications = async (req, res) => {
+  try {
+    const result = await Notification.deleteMany({ userId: req.user._id, isRead: true });
+    return res.json({ message: 'Read notifications cleared', deletedCount: result.deletedCount || 0 });
+  } catch (error) {
+    return res.status(500).json({ message: 'Unable to clear read notifications' });
+  }
+};
+
 module.exports = {
   listNotifications,
   unreadCount,
   markRead,
   markAllRead,
+  deleteNotification,
+  clearReadNotifications,
 };

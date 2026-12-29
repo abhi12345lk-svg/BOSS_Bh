@@ -1,7 +1,17 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { Pencil, Trash2, X } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Bell,
+  CheckCheck,
+  Pencil,
+  Plus,
+  RefreshCw,
+  Trash2,
+  X,
+} from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
@@ -27,21 +37,46 @@ const emptyForm = {
 
 const notificationCategory = (type = '') => {
   if (type.startsWith('DAILY_REPORT') || type === 'REPORT_COMMENT') return 'daily';
-  if (type === 'REMINDER' || type === 'MEETING_REMINDER' || type === 'SCHEDULE_REMINDER' || type === 'SCHEDULE_UPDATED') {
+  if (type === 'SCHEDULE_UPDATED') return 'schedule';
+  if (type === 'REMINDER' || type === 'MEETING_REMINDER' || type === 'SCHEDULE_REMINDER') {
     return 'reminder';
   }
   return 'task';
 };
 
-const notificationCategoryLabel = (type = '') => {
-  if (type === 'SCHEDULE_UPDATED') return 'Schedule';
-  return (
-    {
-      daily: 'Daily summary',
-      reminder: 'Reminder',
-      task: 'Task',
-    }[notificationCategory(type)] || 'Alert'
-  );
+const notificationCategoryLabel = (type = '') =>
+  ({
+    daily: 'Daily summary',
+    schedule: 'Schedule',
+    reminder: 'Reminder',
+    task: 'Task',
+  }[notificationCategory(type)] || 'Alert');
+
+const notificationBadgeClass = (type = '') =>
+  ({
+    daily:
+      'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800/60 dark:bg-emerald-950/50 dark:text-emerald-300',
+    schedule:
+      'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/50 dark:text-violet-300',
+    reminder:
+      'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
+    task:
+      'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300',
+  }[notificationCategory(type)] ||
+    'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300');
+
+const notificationTarget = (type = '') => {
+  const cat = notificationCategory(type);
+  if (type === 'MEETING_REMINDER' || cat === 'schedule') {
+    return { kind: 'link', to: '/schedule', label: 'Open Schedule' };
+  }
+  if (cat === 'daily') {
+    return { kind: 'link', to: '/dashboard', label: 'Open Dashboard' };
+  }
+  if (cat === 'reminder') {
+    return { kind: 'tab', tab: 'reminders', label: 'View Reminders' };
+  }
+  return { kind: 'link', to: '/tasks', label: 'Open Tasks' };
 };
 
 const defaultFutureLocal = () => {
@@ -64,6 +99,7 @@ const RemindersPage = () => {
   const [tasks, setTasks] = useState([]);
   const [events, setEvents] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
 
   const [notifFilter, setNotifFilter] = useState('all');
   const [reminderFilter, setReminderFilter] = useState('upcoming');
@@ -73,6 +109,8 @@ const RemindersPage = () => {
   const [editingReminder, setEditingReminder] = useState(null);
   const [form, setForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState(null);
+  const [deleting, setDeleting] = useState(false);
 
   const currentUserId = userIdOf(user);
 
@@ -80,29 +118,73 @@ const RemindersPage = () => {
     setSearchParams(nextTab === 'notifications' ? {} : { tab: nextTab }, { replace: true });
   };
 
+  useEffect(() => {
+    if (!modalOpen && !deleteTarget) return undefined;
+    const onKeyDown = (keyEvent) => {
+      if (keyEvent.key === 'Escape') {
+        if (deleteTarget && !deleting) setDeleteTarget(null);
+        else if (modalOpen && !saving) {
+          setModalOpen(false);
+          setEditingReminder(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [modalOpen, deleteTarget, deleting, saving]);
+
   const unreadCount = useMemo(
     () => notifications.filter((item) => !item.isRead).length,
     [notifications]
   );
 
+  const readCount = useMemo(
+    () => notifications.filter((item) => item.isRead).length,
+    [notifications]
+  );
+
+  const notifCounts = useMemo(() => {
+    const counts = { all: notifications.length, unread: 0, task: 0, schedule: 0, reminder: 0, daily: 0 };
+    notifications.forEach((item) => {
+      if (!item.isRead) counts.unread += 1;
+      const cat = notificationCategory(item.type);
+      if (counts[cat] !== undefined) counts[cat] += 1;
+    });
+    return counts;
+  }, [notifications]);
+
   const filteredNotifications = useMemo(() => {
     return notifications.filter((item) => {
       if (notifFilter === 'unread') return !item.isRead;
-      if (notifFilter === 'task') return notificationCategory(item.type) === 'task';
-      if (notifFilter === 'reminder') return notificationCategory(item.type) === 'reminder';
-      if (notifFilter === 'daily') return notificationCategory(item.type) === 'daily';
+      if (['task', 'schedule', 'reminder', 'daily'].includes(notifFilter)) {
+        return notificationCategory(item.type) === notifFilter;
+      }
       return true;
     });
   }, [notifications, notifFilter]);
 
+  const scopedReminders = useMemo(() => {
+    if (!isBoss || ownerFilter === 'all') return reminders;
+    return reminders.filter((item) => userIdOf(item.userId) === ownerFilter);
+  }, [reminders, ownerFilter, isBoss]);
+
+  const reminderCounts = useMemo(() => {
+    let upcoming = 0;
+    let sent = 0;
+    scopedReminders.forEach((item) => {
+      if (item.isSent) sent += 1;
+      else upcoming += 1;
+    });
+    return { upcoming, sent, all: scopedReminders.length };
+  }, [scopedReminders]);
+
   const filteredReminders = useMemo(() => {
-    return reminders.filter((item) => {
+    return scopedReminders.filter((item) => {
       if (reminderFilter === 'upcoming' && item.isSent) return false;
       if (reminderFilter === 'sent' && !item.isSent) return false;
-      if (isBoss && ownerFilter !== 'all' && userIdOf(item.userId) !== ownerFilter) return false;
       return true;
     });
-  }, [reminders, reminderFilter, ownerFilter, isBoss]);
+  }, [scopedReminders, reminderFilter]);
 
   const upcomingCount = useMemo(
     () => reminders.filter((item) => !item.isSent).length,
@@ -116,6 +198,21 @@ const RemindersPage = () => {
     ]);
     setNotifications(notificationRes.data.notifications || []);
     setReminders(reminderRes.data.reminders || []);
+  };
+
+  const refreshAll = async () => {
+    setRefreshing(true);
+    try {
+      await loadCore();
+      if (isBoss) {
+        const userRes = await api.get('/users');
+        setUsers(userRes.data.users || []);
+      }
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to refresh reminders');
+    } finally {
+      setRefreshing(false);
+    }
   };
 
   const loadReferenceData = async () => {
@@ -170,13 +267,18 @@ const RemindersPage = () => {
     loadReferenceData()
       .then(({ activeTasks }) => {
         const picked = (activeTasks || []).find((item) => item._id === paramTaskId);
+        const anchor = picked?.dueAt || picked?.startAt;
+        const canPreset15m = anchor && new Date(anchor).getTime() - 15 * 60 * 1000 > Date.now();
         setForm({
           ...emptyForm,
           title: picked ? `Follow up: ${picked.title}` : '',
-          userId: currentUserId,
+          userId:
+            isBoss && picked?.assignedTo
+              ? userIdOf(picked.assignedTo) || currentUserId
+              : currentUserId,
           linkType: 'task',
           taskId: paramTaskId,
-          reminderPreset: 'custom',
+          reminderPreset: canPreset15m ? '15m' : 'custom',
           customRemindAt: defaultFutureLocal(),
         });
       })
@@ -221,7 +323,7 @@ const RemindersPage = () => {
     setEditingReminder(null);
     setForm({
       ...emptyForm,
-      userId: currentUserId,
+      userId: isBoss && ownerFilter !== 'all' ? ownerFilter : currentUserId,
       customRemindAt: defaultFutureLocal(),
     });
     setModalOpen(true);
@@ -242,7 +344,10 @@ const RemindersPage = () => {
       taskId: reminder.taskId?._id || reminder.taskId || '',
       eventId: reminder.eventId?._id || reminder.eventId || '',
       reminderPreset: 'custom',
-      customRemindAt: isoToIstLocal(reminder.remindAt) || defaultFutureLocal(),
+      customRemindAt:
+        new Date(reminder.remindAt).getTime() > Date.now()
+          ? isoToIstLocal(reminder.remindAt)
+          : defaultFutureLocal(),
     });
     setModalOpen(true);
     try {
@@ -253,28 +358,48 @@ const RemindersPage = () => {
   };
 
   const availableTasks = useMemo(() => {
-    if (!isBoss || !form.userId || form.userId === currentUserId) return tasks;
-    return tasks.filter((task) => userIdOf(task.assignedTo) === form.userId);
-  }, [tasks, isBoss, form.userId, currentUserId]);
+    const filtered =
+      !isBoss || !form.userId || form.userId === currentUserId
+        ? tasks
+        : tasks.filter((task) => userIdOf(task.assignedTo) === form.userId);
+    const editingLinkedTask = editingReminder?.taskId;
+    if (
+      editingLinkedTask?._id &&
+      !filtered.some((task) => String(task._id) === String(editingLinkedTask._id))
+    ) {
+      return [editingLinkedTask, ...filtered];
+    }
+    return filtered;
+  }, [tasks, isBoss, form.userId, currentUserId, editingReminder]);
+
+  const availableEvents = useMemo(() => {
+    const filtered =
+      !isBoss || !form.userId
+        ? events
+        : events.filter(
+            (item) =>
+              userIdOf(item.userId) === form.userId ||
+              (item.participants || []).some((p) => userIdOf(p) === form.userId)
+          );
+    const editingLinkedEvent = editingReminder?.eventId;
+    if (
+      editingLinkedEvent?._id &&
+      !filtered.some((ev) => String(ev._id) === String(editingLinkedEvent._id))
+    ) {
+      return [editingLinkedEvent, ...filtered];
+    }
+    return filtered;
+  }, [events, isBoss, form.userId, editingReminder]);
 
   const selectedTask = useMemo(
-    () => availableTasks.find((task) => task._id === form.taskId) || null,
+    () => availableTasks.find((task) => String(task._id) === String(form.taskId)) || null,
     [availableTasks, form.taskId]
   );
 
   const selectedEvent = useMemo(
-    () => events.find((item) => item._id === form.eventId) || null,
-    [events, form.eventId]
+    () => availableEvents.find((item) => String(item._id) === String(form.eventId)) || null,
+    [availableEvents, form.eventId]
   );
-
-  const availableEvents = useMemo(() => {
-    if (!isBoss || !form.userId) return events;
-    return events.filter(
-      (item) =>
-        userIdOf(item.userId) === form.userId ||
-        (item.participants || []).some((p) => userIdOf(p) === form.userId)
-    );
-  }, [events, isBoss, form.userId]);
 
   const canUseRelativePreset = useMemo(() => {
     if (form.linkType === 'task') {
@@ -304,6 +429,11 @@ const RemindersPage = () => {
 
   const handleSave = async (event) => {
     event.preventDefault();
+
+    if (!form.title.trim()) {
+      toast.error('Title is required');
+      return;
+    }
 
     if (!computedPreviewIso) {
       toast.error('Select a valid reminder date and time');
@@ -348,15 +478,19 @@ const RemindersPage = () => {
     }
   };
 
-  const handleDelete = async (reminder) => {
-    if (!window.confirm(`Delete reminder "${reminder.title}"?`)) return;
+  const confirmDeleteReminder = async () => {
+    if (!deleteTarget?._id) return;
+    setDeleting(true);
     try {
-      await api.delete(`/reminders/${reminder._id}`);
+      await api.delete(`/reminders/${deleteTarget._id}`);
       toast.success('Reminder deleted');
+      setDeleteTarget(null);
       emitSync();
       await loadCore();
     } catch (error) {
       toast.error(error.response?.data?.message || 'Unable to delete reminder');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -372,6 +506,16 @@ const RemindersPage = () => {
     }
   };
 
+  const deleteNotification = async (id) => {
+    try {
+      await api.delete(`/notifications/${id}`);
+      setNotifications((current) => current.filter((item) => item._id !== id));
+      emitSync();
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to delete notification');
+    }
+  };
+
   const markAllRead = async () => {
     if (unreadCount === 0) return;
     try {
@@ -384,65 +528,117 @@ const RemindersPage = () => {
     }
   };
 
-  if (loading) return <p className="text-sm text-slate-500">Loading reminders…</p>;
+  const clearRead = async () => {
+    if (readCount === 0) return;
+    try {
+      const { data } = await api.delete('/notifications/clear-read');
+      setNotifications((current) => current.filter((item) => !item.isRead));
+      emitSync();
+      toast.success(
+        data?.deletedCount
+          ? `Cleared ${data.deletedCount} read notification${data.deletedCount === 1 ? '' : 's'}`
+          : 'Read notifications cleared'
+      );
+    } catch (error) {
+      toast.error(error.response?.data?.message || 'Unable to clear read notifications');
+    }
+  };
+
+  if (loading) return <p className="text-sm text-slate-500 dark:text-slate-400">Loading reminders…</p>;
 
   const nowMs = Date.now();
+  const minIstLocal = isoToIstLocal(new Date());
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-4">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-xl font-semibold tracking-tight text-slate-900">Reminders & Notifications</h1>
-          <p className="mt-1 text-sm text-slate-500">
-            Track live alerts and schedule custom reminders in IST.
+          <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+            Reminders &amp; Notifications
+          </h1>
+          <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
+            {isBoss
+              ? 'Live alerts from Employees & tasks, plus custom reminders across your team (IST).'
+              : 'Live alerts for your tasks, schedule, and daily summary, plus custom reminders (IST).'}
           </p>
         </div>
-        {tab === 'reminders' ? (
+
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="hidden items-center gap-1.5 text-xs text-emerald-600 sm:inline-flex dark:text-emerald-400">
+            <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            Live synced
+          </span>
           <button
             type="button"
-            onClick={openCreateModal}
-            className="ins-touch-btn w-full rounded-lg bg-slate-900 px-3.5 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
+            onClick={refreshAll}
+            disabled={refreshing}
+            aria-label="Refresh reminders"
+            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-600 transition hover:bg-slate-50 disabled:opacity-60 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
           >
-            Add reminder
+            <RefreshCw size={15} className={refreshing ? 'animate-spin' : ''} />
           </button>
-        ) : (
-          <button
-            type="button"
-            onClick={markAllRead}
-            disabled={unreadCount === 0}
-            className="rounded-md border border-slate-200 bg-white px-3.5 py-2 text-sm text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            {unreadCount > 0 ? `Mark all read (${unreadCount})` : 'All caught up'}
-          </button>
-        )}
+          {tab === 'reminders' ? (
+            <button
+              type="button"
+              onClick={openCreateModal}
+              className="inline-flex items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white transition hover:bg-slate-800 sm:text-sm"
+            >
+              <Plus size={15} />
+              Add reminder
+            </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={markAllRead}
+                disabled={unreadCount === 0}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                <CheckCheck size={14} />
+                {unreadCount > 0 ? `Mark all read (${unreadCount})` : 'All caught up'}
+              </button>
+              {readCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={clearRead}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+                >
+                  <Trash2 size={13} />
+                  Clear read ({readCount})
+                </button>
+              ) : null}
+            </>
+          )}
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-2">
+      <div className="inline-flex rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900/70">
         <button
           type="button"
           onClick={() => setTab('notifications')}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
             tab === 'notifications'
-              ? 'bg-slate-900 text-white'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
           }`}
         >
           Notifications
           {unreadCount > 0 ? (
-            <span className="ml-2 inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
-              {unreadCount > 9 ? '9+' : unreadCount}
+            <span className="inline-flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-red-500 px-1 text-[10px] font-semibold text-white">
+              {unreadCount > 99 ? '99+' : unreadCount}
             </span>
           ) : null}
         </button>
         <button
           type="button"
           onClick={() => setTab('reminders')}
-          className={`rounded-md px-3 py-1.5 text-sm font-medium transition ${
+          className={`inline-flex items-center gap-2 rounded-lg px-3.5 py-1.5 text-xs font-medium transition sm:text-sm ${
             tab === 'reminders'
-              ? 'bg-slate-900 text-white'
-              : 'border border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
           }`}
         >
+          <Bell size={14} />
           Reminders ({upcomingCount})
         </button>
       </div>
@@ -454,6 +650,7 @@ const RemindersPage = () => {
               ['all', 'All'],
               ['unread', 'Unread'],
               ['task', 'Tasks'],
+              ['schedule', 'Schedule'],
               ['reminder', 'Reminders'],
               ['daily', 'Daily summary'],
             ].map(([id, label]) => (
@@ -463,51 +660,107 @@ const RemindersPage = () => {
                 onClick={() => setNotifFilter(id)}
                 className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                   notifFilter === id
-                    ? 'border-slate-900 bg-slate-900 text-white'
-                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                    ? 'border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600'
+                    : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                 }`}
               >
-                {label}
+                {label}{' '}
+                <span
+                  className={
+                    notifFilter === id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'
+                  }
+                >
+                  ({notifCounts[id] ?? 0})
+                </span>
               </button>
             ))}
           </div>
 
           {filteredNotifications.length === 0 ? (
-            <p className="rounded-lg border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
+            <div className="page-card px-4 py-10 text-center text-sm text-slate-500 dark:text-slate-400">
               {notifFilter === 'all' ? 'No notifications yet.' : 'No notifications match this filter.'}
-            </p>
+            </div>
           ) : (
-            filteredNotifications.map((item) => (
-              <div
-                key={item._id}
-                className={`rounded-lg border bg-white p-4 ${
-                  item.isRead ? 'border-slate-200' : 'border-slate-400'
-                }`}
-              >
-                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      {!item.isRead ? <span className="h-2 w-2 rounded-full bg-red-500" /> : null}
-                      <p className="text-sm font-medium text-slate-900">{item.title}</p>
-                      <span className="rounded border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium uppercase text-slate-600">
-                        {notificationCategoryLabel(item.type)}
-                      </span>
+            <div className="space-y-2.5">
+              {filteredNotifications.map((item) => {
+                const target = notificationTarget(item.type);
+                return (
+                  <article
+                    key={item._id}
+                    className={`page-card p-4 transition ${
+                      item.isRead
+                        ? 'opacity-90'
+                        : 'border-l-4 border-l-blue-600 dark:border-l-blue-400'
+                    }`}
+                  >
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0">
+                        <div className="flex flex-wrap items-center gap-2">
+                          {!item.isRead ? (
+                            <span className="h-2 w-2 shrink-0 rounded-full bg-blue-600 dark:bg-blue-400" />
+                          ) : null}
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {item.title}
+                          </p>
+                          <span
+                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${notificationBadgeClass(
+                              item.type
+                            )}`}
+                          >
+                            {notificationCategoryLabel(item.type)}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">
+                          {item.message}
+                        </p>
+                        <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-slate-400 dark:text-slate-500">
+                          <span>{formatISTDateTime(item.createdAt)} IST</span>
+                          {target.kind === 'link' ? (
+                            <Link
+                              to={target.to}
+                              className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              {target.label}
+                              <ArrowUpRight size={12} />
+                            </Link>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={() => setTab(target.tab)}
+                              className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              {target.label}
+                              <ArrowUpRight size={12} />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex shrink-0 items-center gap-2">
+                        {!item.isRead ? (
+                          <button
+                            type="button"
+                            onClick={() => markRead(item._id)}
+                            className="rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                          >
+                            Mark read
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          onClick={() => deleteNotification(item._id)}
+                          aria-label={`Delete notification ${item.title}`}
+                          title="Delete notification"
+                          className="rounded-lg border border-slate-200 p-1.5 text-slate-400 transition hover:border-red-200 hover:bg-red-50 hover:text-red-600 dark:border-slate-700 dark:hover:border-red-900/60 dark:hover:bg-red-950/40 dark:hover:text-red-400"
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </div>
                     </div>
-                    <p className="mt-1 text-sm text-slate-600">{item.message}</p>
-                    <p className="mt-2 text-xs text-slate-400">{formatISTDateTime(item.createdAt)}</p>
-                  </div>
-                  {!item.isRead ? (
-                    <button
-                      type="button"
-                      onClick={() => markRead(item._id)}
-                      className="shrink-0 rounded-md border border-slate-200 px-3 py-1.5 text-sm text-slate-700 hover:bg-slate-50"
-                    >
-                      Mark read
-                    </button>
-                  ) : null}
-                </div>
-              </div>
-            ))
+                  </article>
+                );
+              })}
+            </div>
           )}
         </div>
       ) : (
@@ -525,11 +778,18 @@ const RemindersPage = () => {
                   onClick={() => setReminderFilter(id)}
                   className={`rounded-full border px-3 py-1 text-xs font-medium transition ${
                     reminderFilter === id
-                      ? 'border-slate-900 bg-slate-900 text-white'
-                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50'
+                      ? 'border-slate-900 bg-slate-900 text-white dark:border-blue-600 dark:bg-blue-600'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800'
                   }`}
                 >
-                  {label}
+                  {label}{' '}
+                  <span
+                    className={
+                      reminderFilter === id ? 'text-slate-300 dark:text-blue-100' : 'text-slate-400'
+                    }
+                  >
+                    ({reminderCounts[id] ?? 0})
+                  </span>
                 </button>
               ))}
             </div>
@@ -539,12 +799,14 @@ const RemindersPage = () => {
                 aria-label="Filter reminders by owner"
                 value={ownerFilter}
                 onChange={(event) => setOwnerFilter(event.target.value)}
-                className="rounded-md border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-slate-900"
+                className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
               >
                 <option value="all">All users</option>
                 {users.map((item) => (
                   <option key={item.id} value={item.id}>
-                    {item.id === currentUserId ? 'My reminders' : `${item.name} (${roleLabel(item.role)})`}
+                    {item.id === currentUserId
+                      ? 'My reminders'
+                      : `${item.name} (${roleLabel(item.role)})`}
                   </option>
                 ))}
               </select>
@@ -552,83 +814,126 @@ const RemindersPage = () => {
           </div>
 
           {filteredReminders.length === 0 ? (
-            <p className="rounded-lg border border-slate-200 bg-white px-4 py-8 text-center text-sm text-slate-500">
-              {reminderFilter === 'upcoming'
-                ? 'No upcoming reminders.'
-                : reminderFilter === 'sent'
-                  ? 'No sent reminders yet.'
-                  : 'No reminders found.'}
-            </p>
+            <div className="page-card px-4 py-10 text-center">
+              <p className="text-sm text-slate-500 dark:text-slate-400">
+                {reminderFilter === 'upcoming'
+                  ? 'No upcoming reminders.'
+                  : reminderFilter === 'sent'
+                    ? 'No sent reminders yet.'
+                    : 'No reminders found.'}
+              </p>
+              {reminderFilter === 'upcoming' ? (
+                <button
+                  type="button"
+                  onClick={openCreateModal}
+                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800"
+                >
+                  <Plus size={14} />
+                  Add reminder
+                </button>
+              ) : null}
+            </div>
           ) : (
-            filteredReminders.map((item) => {
-              const isDueNow = !item.isSent && new Date(item.remindAt).getTime() <= nowMs;
-              const badgeClass = item.isSent
-                ? 'border-slate-200 bg-slate-50 text-slate-600'
-                : isDueNow
-                  ? 'border-amber-200 bg-amber-50 text-amber-800'
-                  : 'border-blue-200 bg-blue-50 text-blue-700';
-              const badgeLabel = item.isSent ? 'Sent' : isDueNow ? 'Due now' : 'Scheduled';
-              const isMine = userIdOf(item.userId) === currentUserId;
+            <div className="space-y-2.5">
+              {filteredReminders.map((item) => {
+                const isDueNow = !item.isSent && new Date(item.remindAt).getTime() <= nowMs;
+                const badgeClass = item.isSent
+                  ? 'border-slate-200 bg-slate-50 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300'
+                  : isDueNow
+                    ? 'border-amber-200 bg-amber-50 text-amber-800 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300'
+                    : 'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300';
+                const badgeLabel = item.isSent ? 'Sent' : isDueNow ? 'Due now' : 'Scheduled';
+                const isMine = userIdOf(item.userId) === currentUserId;
 
-              return (
-                <div key={item._id} className="rounded-lg border border-slate-200 bg-white p-4">
-                  <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium text-slate-900">{item.title}</p>
-                        <span className={`rounded border px-1.5 py-0.5 text-[10px] font-medium uppercase ${badgeClass}`}>
-                          {badgeLabel}
-                        </span>
-                      </div>
-                      <p className="text-sm text-slate-600">{formatISTDateTime(item.remindAt)} IST</p>
-                      <div className="flex flex-wrap items-center gap-2 text-xs text-slate-500">
-                        <span>{isMine ? 'You' : `${item.userId?.name || 'User'} (${roleLabel(item.userId?.role)})`}</span>
-                        {item.taskId?._id ? (
-                          <Link to={`/tasks/${item.taskId._id}`} className="underline hover:text-slate-800">
-                            Task: {item.taskId.title}
-                          </Link>
-                        ) : null}
-                        {item.eventId?._id ? (
-                          <Link
-                            to={`/schedule?date=${toISTDateKey(item.eventId.startAt)}`}
-                            className="underline hover:text-slate-800"
+                return (
+                  <article key={item._id} className="page-card p-4">
+                    <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
+                            {item.title}
+                          </p>
+                          <span
+                            className={`rounded-md border px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-wide ${badgeClass}`}
                           >
-                            Event: {item.eventId.title}
-                          </Link>
-                        ) : null}
+                            {badgeLabel}
+                          </span>
+                          {!isMine ? (
+                            <span className="rounded-md border border-slate-200 bg-slate-50 px-1.5 py-0.5 text-[10px] font-medium text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300">
+                              For {item.userId?.name || 'User'}
+                            </span>
+                          ) : null}
+                        </div>
+                        <p className="text-sm text-slate-600 dark:text-slate-300">
+                          {formatISTDateTime(item.remindAt)} IST
+                        </p>
+                        <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+                          <span>
+                            {isMine
+                              ? 'Your reminder'
+                              : `${item.userId?.name || 'User'} (${roleLabel(item.userId?.role)})`}
+                          </span>
+                          {item.taskId?._id ? (
+                            <Link
+                              to={`/tasks/${item.taskId._id}`}
+                              className="text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              Task: {item.taskId.title}
+                            </Link>
+                          ) : null}
+                          {item.eventId?._id ? (
+                            <Link
+                              to={`/schedule?date=${toISTDateKey(item.eventId.startAt)}`}
+                              className="text-blue-600 hover:underline dark:text-blue-400"
+                            >
+                              Event: {item.eventId.title}
+                            </Link>
+                          ) : null}
+                        </div>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <button
+                          type="button"
+                          onClick={() => openEditModal(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          <Pencil size={12} />
+                          {item.isSent ? 'Reschedule' : 'Edit'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDeleteTarget(item)}
+                          className="inline-flex items-center gap-1 rounded-lg border border-red-200 px-3 py-1.5 text-xs font-medium text-red-700 transition hover:bg-red-50 dark:border-red-900/60 dark:text-red-400 dark:hover:bg-red-950/40"
+                        >
+                          <Trash2 size={12} />
+                          Delete
+                        </button>
                       </div>
                     </div>
-                    <div className="flex shrink-0 gap-2">
-                      <button
-                        type="button"
-                        onClick={() => openEditModal(item)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
-                      >
-                        <Pencil size={12} />
-                        {item.isSent ? 'Reschedule' : 'Edit'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDelete(item)}
-                        className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-3 py-1.5 text-xs font-medium text-red-700 hover:bg-red-50"
-                      >
-                        <Trash2 size={12} />
-                        Delete
-                      </button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })
+                  </article>
+                );
+              })}
+            </div>
           )}
         </div>
       )}
 
       {modalOpen ? (
-        <div className="ins-modal-overlay bg-slate-900/40">
-          <div className="ins-modal-panel max-w-lg">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-base font-semibold text-slate-900">
+        <div
+          className="ins-modal-overlay bg-slate-900/50 p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label={editingReminder ? 'Edit reminder' : 'Add reminder'}
+          onClick={(clickEvent) => {
+            if (clickEvent.target === clickEvent.currentTarget && !saving) {
+              setModalOpen(false);
+              setEditingReminder(null);
+            }
+          }}
+        >
+          <div className="ins-modal-panel max-h-[92dvh] sm:max-w-lg">
+            <div className="mb-4 flex items-center justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
+              <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">
                 {editingReminder ? 'Edit reminder' : 'Add reminder'}
               </h2>
               <button
@@ -638,24 +943,25 @@ const RemindersPage = () => {
                   setEditingReminder(null);
                 }}
                 aria-label="Close"
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100 hover:text-slate-900 dark:text-slate-400 dark:hover:bg-slate-800"
               >
-                <X size={18} className="text-slate-500" />
+                <X size={18} />
               </button>
             </div>
             <form className="space-y-3" onSubmit={handleSave}>
-              <label className="block text-sm text-slate-700">
-                Title
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                Title *
                 <input
                   required
                   value={form.title}
                   onChange={(event) => setForm((current) => ({ ...current, title: event.target.value }))}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   placeholder="e.g. Follow up on client proposal"
                 />
               </label>
 
               {isBoss ? (
-                <label className="block text-sm text-slate-700">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   For
                   <select
                     value={form.userId}
@@ -665,9 +971,11 @@ const RemindersPage = () => {
                         userId: event.target.value,
                         taskId: current.linkType === 'task' ? '' : current.taskId,
                         eventId: current.linkType === 'event' ? '' : current.eventId,
+                        reminderPreset:
+                          current.linkType !== 'none' ? 'custom' : current.reminderPreset,
                       }))
                     }
-                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
                     {users.map((item) => (
                       <option key={item.id} value={item.id}>
@@ -678,7 +986,7 @@ const RemindersPage = () => {
                 </label>
               ) : null}
 
-              <label className="block text-sm text-slate-700">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 Link to
                 <select
                   value={form.linkType}
@@ -691,7 +999,7 @@ const RemindersPage = () => {
                       reminderPreset: 'custom',
                     }))
                   }
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
                   <option value="none">No linked item</option>
                   <option value="task">Active task</option>
@@ -700,27 +1008,30 @@ const RemindersPage = () => {
               </label>
 
               {form.linkType === 'task' ? (
-                <label className="block text-sm text-slate-700">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Task
                   <select
                     required
                     value={form.taskId}
                     onChange={(event) => {
                       const nextTaskId = event.target.value;
-                      const picked = tasks.find((task) => task._id === nextTaskId);
+                      const picked = availableTasks.find((task) => String(task._id) === nextTaskId);
                       const hasDate = Boolean(picked?.dueAt || picked?.startAt);
                       setForm((current) => ({
                         ...current,
                         taskId: nextTaskId,
+                        title:
+                          !current.title.trim() && picked ? `Follow up: ${picked.title}` : current.title,
                         reminderPreset: !hasDate ? 'custom' : current.reminderPreset,
                       }));
                     }}
-                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
                     <option value="">Select an active task</option>
                     {availableTasks.map((task) => {
                       const anchor = task.dueAt || task.startAt;
-                      const ownerTag = isBoss && task.assignedTo?.name ? ` · ${task.assignedTo.name}` : '';
+                      const ownerTag =
+                        isBoss && task.assignedTo?.name ? ` · ${task.assignedTo.name}` : '';
                       return (
                         <option key={task._id} value={task._id}>
                           {task.title}
@@ -730,7 +1041,7 @@ const RemindersPage = () => {
                     })}
                   </select>
                   {availableTasks.length === 0 ? (
-                    <span className="mt-1 block text-xs text-slate-400">
+                    <span className="mt-1 block text-[11px] font-normal text-slate-400">
                       No active tasks available for the selected user.
                     </span>
                   ) : null}
@@ -738,13 +1049,24 @@ const RemindersPage = () => {
               ) : null}
 
               {form.linkType === 'event' ? (
-                <label className="block text-sm text-slate-700">
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                   Event
                   <select
                     required
                     value={form.eventId}
-                    onChange={(event) => setForm((current) => ({ ...current, eventId: event.target.value }))}
-                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    onChange={(event) => {
+                      const nextEventId = event.target.value;
+                      const picked = availableEvents.find((ev) => String(ev._id) === nextEventId);
+                      setForm((current) => ({
+                        ...current,
+                        eventId: nextEventId,
+                        title:
+                          !current.title.trim() && picked
+                            ? `Reminder: ${picked.title}`
+                            : current.title,
+                      }));
+                    }}
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   >
                     <option value="">Select an upcoming event</option>
                     {availableEvents.map((item) => (
@@ -754,19 +1076,21 @@ const RemindersPage = () => {
                     ))}
                   </select>
                   {availableEvents.length === 0 ? (
-                    <span className="mt-1 block text-xs text-slate-400">
+                    <span className="mt-1 block text-[11px] font-normal text-slate-400">
                       No upcoming events scheduled for the selected user.
                     </span>
                   ) : null}
                 </label>
               ) : null}
 
-              <label className="block text-sm text-slate-700">
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
                 When
                 <select
                   value={form.reminderPreset}
-                  onChange={(event) => setForm((current) => ({ ...current, reminderPreset: event.target.value }))}
-                  className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                  onChange={(event) =>
+                    setForm((current) => ({ ...current, reminderPreset: event.target.value }))
+                  }
+                  className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                 >
                   <option value="custom">Custom date and time</option>
                   {form.linkType !== 'none' ? (
@@ -789,14 +1113,17 @@ const RemindersPage = () => {
               </label>
 
               {form.reminderPreset === 'custom' ? (
-                <label className="block text-sm text-slate-700">
-                  Date and time (IST)
+                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300">
+                  Date and time (IST) *
                   <input
                     required
                     type="datetime-local"
+                    min={minIstLocal}
                     value={form.customRemindAt}
-                    onChange={(event) => setForm((current) => ({ ...current, customRemindAt: event.target.value }))}
-                    className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
+                    onChange={(event) =>
+                      setForm((current) => ({ ...current, customRemindAt: event.target.value }))
+                    }
+                    className="mt-1 w-full rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
                   />
                 </label>
               ) : null}
@@ -804,7 +1131,9 @@ const RemindersPage = () => {
               {computedPreviewIso ? (
                 <p
                   className={`text-xs ${
-                    new Date(computedPreviewIso) <= new Date() ? 'text-red-600' : 'text-slate-500'
+                    new Date(computedPreviewIso) <= new Date()
+                      ? 'text-red-600 dark:text-red-400'
+                      : 'text-slate-500 dark:text-slate-400'
                   }`}
                 >
                   {new Date(computedPreviewIso) <= new Date()
@@ -813,26 +1142,83 @@ const RemindersPage = () => {
                 </p>
               ) : null}
 
-              <div className="flex justify-end gap-2 pt-2">
+              <div className="flex flex-col-reverse gap-2 pt-2 sm:flex-row sm:justify-end">
                 <button
                   type="button"
                   onClick={() => {
                     setModalOpen(false);
                     setEditingReminder(null);
                   }}
-                  className="rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
+                  className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
                   disabled={saving}
-                  className="rounded-md bg-slate-900 px-3 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
+                  className="rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                 >
                   {saving ? 'Saving…' : editingReminder ? 'Save changes' : 'Save reminder'}
                 </button>
               </div>
             </form>
+          </div>
+        </div>
+      ) : null}
+
+      {deleteTarget ? (
+        <div
+          className="ins-modal-overlay bg-slate-900/50 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Delete reminder"
+          onClick={(clickEvent) => {
+            if (clickEvent.target === clickEvent.currentTarget && !deleting) setDeleteTarget(null);
+          }}
+        >
+          <div className="ins-modal-panel max-w-md rounded-2xl">
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-red-100 text-red-600 dark:bg-red-950/60 dark:text-red-400">
+                  <AlertTriangle size={18} />
+                </div>
+                <div>
+                  <h3 className="text-base font-semibold text-slate-900 dark:text-slate-100">
+                    Delete reminder?
+                  </h3>
+                  <p className="mt-1 text-xs text-slate-600 dark:text-slate-300">
+                    <span className="font-medium">&ldquo;{deleteTarget.title}&rdquo;</span> will be permanently removed.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                aria-label="Close"
+                className="rounded-lg p-1 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200"
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setDeleteTarget(null)}
+                className="rounded-lg border border-slate-200 px-3.5 py-2 text-xs font-medium text-slate-700 hover:bg-slate-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={confirmDeleteReminder}
+                className="rounded-lg bg-red-600 px-3.5 py-2 text-xs font-medium text-white hover:bg-red-700 disabled:opacity-60"
+              >
+                {deleting ? 'Deleting…' : 'Delete'}
+              </button>
+            </div>
           </div>
         </div>
       ) : null}

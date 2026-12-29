@@ -26,6 +26,14 @@ const dispatchDueReminders = async (now, userId = null) => {
   const dueReminders = await Reminder.find(filter).populate('userId', 'isActive notificationPrefs');
 
   for (const reminder of dueReminders) {
+    // Atomically claim the reminder so concurrent requests/cron never emit duplicate alerts.
+    const claimed = await Reminder.findOneAndUpdate(
+      { _id: reminder._id, isSent: false },
+      { $set: { isSent: true } },
+      { new: true }
+    );
+    if (!claimed) continue;
+
     const owner = reminder.userId;
     const prefs = owner?.notificationPrefs || {};
     const allowed = reminder.eventId
@@ -43,9 +51,6 @@ const dispatchDueReminders = async (now, userId = null) => {
         skipPrefCheck: true,
       });
     }
-
-    reminder.isSent = true;
-    await reminder.save();
   }
 };
 
@@ -70,6 +75,12 @@ const notifyOverdueTasks = async (now) => {
   const bosses = await User.find({ role: 'BOSS', isActive: true }).select('_id notificationPrefs');
 
   for (const task of overdueTasks) {
+    const claimed = await Task.findOneAndUpdate(
+      { _id: task._id, overdueNotified: { $ne: true } },
+      { $set: { overdueNotified: true } }
+    );
+    if (!claimed) continue;
+
     const assignee = task.assignedTo;
     const assigneePrefs = assignee?.notificationPrefs || {};
     if (assignee && assignee.isActive && assigneePrefs.taskAlerts !== false) {
@@ -95,9 +106,6 @@ const notifyOverdueTasks = async (now) => {
         }
       }
     }
-
-    task.overdueNotified = true;
-    await task.save();
   }
 };
 
@@ -111,6 +119,12 @@ const notifyStartedScheduledTasks = async (now) => {
   }).populate('assignedTo', 'isActive notificationPrefs');
 
   for (const task of dueToStart) {
+    const claimed = await Task.findOneAndUpdate(
+      { _id: task._id, startNotified: { $ne: true } },
+      { $set: { startNotified: true } }
+    );
+    if (!claimed) continue;
+
     const assignee = task.assignedTo;
     const prefs = assignee?.notificationPrefs || {};
     if (assignee && assignee.isActive && prefs.taskAlerts !== false) {
@@ -122,8 +136,6 @@ const notifyStartedScheduledTasks = async (now) => {
         skipPrefCheck: true,
       });
     }
-    task.startNotified = true;
-    await task.save();
   }
 };
 
