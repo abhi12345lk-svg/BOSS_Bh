@@ -19,7 +19,7 @@ const emptyForm = {
   customRemindAt: '',
 };
 
-const NewTaskModal = ({ open, onClose, onCreated, editTask = null }) => {
+const NewTaskModal = ({ open, onClose, onCreated, editTask = null, defaultAssigneeId = '' }) => {
   const { user, isBoss } = useAuth();
   const [users, setUsers] = useState([]);
   const [form, setForm] = useState(emptyForm);
@@ -53,7 +53,11 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null }) => {
         }
 
         const selfId = userIdOf(user);
-        setForm({ ...emptyForm, assignedTo: selfId, assignedToIds: selfId ? [selfId] : [] });
+        const initialId =
+          isBoss && defaultAssigneeId && loadedUsers.some((item) => item.id === defaultAssigneeId)
+            ? defaultAssigneeId
+            : selfId;
+        setForm({ ...emptyForm, assignedTo: initialId, assignedToIds: initialId ? [initialId] : [] });
       } catch (error) {
         toast.error(error.response?.data?.message || 'Unable to load users');
       }
@@ -61,7 +65,7 @@ const NewTaskModal = ({ open, onClose, onCreated, editTask = null }) => {
 
     loadUsers();
     return undefined;
-  }, [open, user, editTask]);
+  }, [open, user, editTask, isBoss, defaultAssigneeId]);
 
   if (!open) return null;
 

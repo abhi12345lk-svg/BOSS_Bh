@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, Navigate, useSearchParams } from 'react-router-dom';
 import toast from 'react-hot-toast';
-import { UserPlus, X } from 'lucide-react';
+import { Pencil, UserPlus, X } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
@@ -20,9 +20,10 @@ const BusinessHeadsPage = () => {
   const [todayKey, setTodayKey] = useState('');
   const [loading, setLoading] = useState(true);
   const [statusFilter, setStatusFilter] = useState('all');
-  const [addOpen, setAddOpen] = useState(false);
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingUser, setEditingUser] = useState(null);
   const [form, setForm] = useState(emptyBhForm);
-  const [creating, setCreating] = useState(false);
+  const [saving, setSaving] = useState(false);
 
   const loadUsers = async ({ silent = false } = {}) => {
     try {
@@ -50,8 +51,9 @@ const BusinessHeadsPage = () => {
 
   useEffect(() => {
     if (isBoss && searchParams.get('add') === '1') {
+      setEditingUser(null);
       setForm(emptyBhForm);
-      setAddOpen(true);
+      setModalOpen(true);
       setSearchParams({}, { replace: true });
     }
   }, [isBoss, searchParams, setSearchParams]);
@@ -69,29 +71,59 @@ const BusinessHeadsPage = () => {
     return true;
   });
 
-  const handleCreate = async (event) => {
+  const openCreateModal = () => {
+    setEditingUser(null);
+    setForm(emptyBhForm);
+    setModalOpen(true);
+  };
+
+  const openEditModal = (item) => {
+    setEditingUser(item);
+    setForm({
+      name: item.name || '',
+      email: item.email || '',
+      password: '',
+      confirmPassword: '',
+    });
+    setModalOpen(true);
+  };
+
+  const handleSave = async (event) => {
     event.preventDefault();
     if (form.password !== form.confirmPassword) {
       toast.error('Password and confirmation do not match');
       return;
     }
 
-    setCreating(true);
+    setSaving(true);
     try {
-      await api.post('/settings/users', {
-        name: form.name,
-        email: form.email,
-        password: form.password,
-      });
-      toast.success('Business Head account created');
+      if (editingUser?.id) {
+        await api.put(`/settings/users/${editingUser.id}`, {
+          name: form.name,
+          email: form.email,
+          ...(form.password ? { password: form.password } : {}),
+        });
+        toast.success('Business Head account updated');
+      } else {
+        await api.post('/settings/users', {
+          name: form.name,
+          email: form.email,
+          password: form.password,
+        });
+        toast.success('Business Head account created');
+      }
       setForm(emptyBhForm);
-      setAddOpen(false);
+      setEditingUser(null);
+      setModalOpen(false);
       emitSync();
       await loadUsers({ silent: true });
     } catch (error) {
-      toast.error(error.response?.data?.message || 'Unable to create Business Head account');
+      toast.error(
+        error.response?.data?.message ||
+          (editingUser ? 'Unable to update Business Head account' : 'Unable to create Business Head account')
+      );
     } finally {
-      setCreating(false);
+      setSaving(false);
     }
   };
 
@@ -127,10 +159,7 @@ const BusinessHeadsPage = () => {
         </div>
         <button
           type="button"
-          onClick={() => {
-            setForm(emptyBhForm);
-            setAddOpen(true);
-          }}
+          onClick={openCreateModal}
           className="ins-touch-btn inline-flex w-full items-center justify-center gap-1.5 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-medium text-white hover:bg-slate-800 sm:w-auto"
         >
           <UserPlus size={16} />
@@ -243,6 +272,14 @@ const BusinessHeadsPage = () => {
                         </Link>
                         <button
                           type="button"
+                          onClick={() => openEditModal(item)}
+                          className="inline-flex items-center gap-1 rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
+                        >
+                          <Pencil size={12} />
+                          Edit
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => handleToggle(item)}
                           className="rounded-md border border-slate-200 px-2.5 py-1.5 text-xs font-medium text-slate-700 hover:bg-slate-50"
                         >
@@ -258,26 +295,33 @@ const BusinessHeadsPage = () => {
         )}
       </section>
 
-      {addOpen ? (
+      {modalOpen ? (
         <div className="ins-modal-overlay bg-slate-900/40">
           <div className="ins-modal-panel max-w-md">
             <div className="mb-4 flex items-start justify-between gap-3">
               <div>
-                <h2 className="text-base font-semibold text-slate-900">Add Business Head</h2>
+                <h2 className="text-base font-semibold text-slate-900">
+                  {editingUser ? 'Edit Business Head' : 'Add Business Head'}
+                </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  They can sign in on the Login page using this email and password.
+                  {editingUser
+                    ? 'Update account details or set a new password.'
+                    : 'They can sign in on the Login page using this email and password.'}
                 </p>
               </div>
               <button
                 type="button"
-                onClick={() => setAddOpen(false)}
+                onClick={() => {
+                  setModalOpen(false);
+                  setEditingUser(null);
+                }}
                 aria-label="Close"
                 className="text-slate-500 hover:text-slate-900"
               >
                 <X size={18} />
               </button>
             </div>
-            <form className="space-y-3" onSubmit={handleCreate}>
+            <form className="space-y-3" onSubmit={handleSave}>
               <label className="block text-sm text-slate-700">
                 Full name
                 <input
@@ -301,9 +345,9 @@ const BusinessHeadsPage = () => {
                 />
               </label>
               <label className="block text-sm text-slate-700">
-                Password
+                {editingUser ? 'New password (optional)' : 'Password'}
                 <input
-                  required
+                  required={!editingUser}
                   type="password"
                   minLength={6}
                   autoComplete="new-password"
@@ -313,9 +357,9 @@ const BusinessHeadsPage = () => {
                 />
               </label>
               <label className="block text-sm text-slate-700">
-                Confirm password
+                {editingUser ? 'Confirm new password' : 'Confirm password'}
                 <input
-                  required
+                  required={!editingUser || Boolean(form.password)}
                   type="password"
                   minLength={6}
                   autoComplete="new-password"
@@ -327,17 +371,20 @@ const BusinessHeadsPage = () => {
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"
-                  onClick={() => setAddOpen(false)}
+                  onClick={() => {
+                    setModalOpen(false);
+                    setEditingUser(null);
+                  }}
                   className="rounded-md border border-slate-200 px-3 py-2 text-sm text-slate-700 hover:bg-slate-50"
                 >
                   Cancel
                 </button>
                 <button
                   type="submit"
-                  disabled={creating}
+                  disabled={saving}
                   className="rounded-md bg-slate-900 px-3.5 py-2 text-sm font-medium text-white hover:bg-slate-800 disabled:opacity-60"
                 >
-                  {creating ? 'Creating…' : 'Create Business Head'}
+                  {saving ? 'Saving…' : editingUser ? 'Save changes' : 'Create Business Head'}
                 </button>
               </div>
             </form>

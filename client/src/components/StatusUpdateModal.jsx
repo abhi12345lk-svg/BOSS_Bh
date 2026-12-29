@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import toast from 'react-hot-toast';
 import { X } from 'lucide-react';
 import { istLocalToIso } from '../utils/dateUtils';
 
@@ -25,7 +26,12 @@ const StatusUpdateModal = ({ open, status, onClose, onSubmit, submitting }) => {
     event.preventDefault();
     const payload = { status, remark };
     if (status === 'DELAYED') {
-      payload.expectedCompletionAt = istLocalToIso(expectedAt);
+      const expectedIso = istLocalToIso(expectedAt);
+      if (!expectedIso || new Date(expectedIso) <= new Date()) {
+        toast.error('Expected completion date & time must be in the future (IST)');
+        return;
+      }
+      payload.expectedCompletionAt = expectedIso;
     }
     if (status === 'COMPLETED') {
       payload.completionNotes = remark;

@@ -64,8 +64,8 @@ export const AuthProvider = ({ children }) => {
     }
   }, 60000);
 
-  const login = async (email, password) => {
-    const { data } = await api.post('/auth/login', { email, password });
+  const login = async (email, password, role) => {
+    const { data } = await api.post('/auth/login', { email, password, ...(role ? { role } : {}) });
     persistSession(data.token, data.user);
     return data.user;
   };

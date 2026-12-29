@@ -26,11 +26,12 @@ const LoginPage = () => {
     return <Navigate to="/dashboard" replace />;
   }
 
-  const signIn = async (id, pass) => {
+  const signIn = async (id, pass, roleKey) => {
     setSubmitting(true);
 
     try {
-      await login(normalizeLoginId(id), pass);
+      const expectedRole = roleKey === 'boss' ? 'BOSS' : 'BUSINESS_HEAD';
+      await login(normalizeLoginId(id), pass, expectedRole);
       toast.success('Signed in successfully');
       navigate('/dashboard', { replace: true });
     } catch (error) {
@@ -42,21 +43,20 @@ const LoginPage = () => {
 
   const handleLogin = async (event) => {
     event.preventDefault();
-    await signIn(loginId, password);
+    await signIn(loginId, password, activeProfile.key);
   };
 
-  const selectProfile = (profile) => {
+  const handleRoleSelect = (profile) => {
+    const isUsingDemoCreds = QUICK_LOGINS.some(
+      (item) =>
+        item.loginId === loginId.trim().toLowerCase() &&
+        item.password === password
+    );
     setActiveProfile(profile);
-    setLoginId(profile.loginId);
-    setPassword(profile.password);
-  };
-
-  const handleRoleSelect = async (profile) => {
-    if (activeProfile.key === profile.key) {
-      await signIn(profile.loginId, profile.password);
-      return;
+    if (isUsingDemoCreds || (!loginId.trim() && !password)) {
+      setLoginId(profile.loginId);
+      setPassword(profile.password);
     }
-    selectProfile(profile);
   };
 
   const handleForgotPassword = async (event) => {
@@ -196,6 +196,9 @@ const LoginPage = () => {
                 className="text-sm font-medium text-blue-700 hover:text-blue-800"
                 onClick={() => {
                   setForgotEmail(loginId);
+                  setResetMessage('');
+                  setResetToken('');
+                  setResetNewPassword('');
                   setForgotOpen(true);
                 }}
               >

@@ -212,8 +212,8 @@ const getDashboard = async (req, res) => {
           ),
           Task.countDocuments({
             assignedTo: userId,
-            assignedBy: userId,
             isArchived: { $ne: true },
+            $nor: [{ isRequest: true, requestStatus: 'PENDING' }],
             status: { $in: ACTIVE_STATUSES },
           }),
         ]);

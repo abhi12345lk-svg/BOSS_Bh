@@ -342,7 +342,12 @@ const TasksPage = () => {
           ))}
       </div>
 
-      <NewTaskModal open={modalOpen} onClose={() => setModalOpen(false)} onCreated={refresh} />
+      <NewTaskModal
+        open={modalOpen}
+        defaultAssigneeId={assigneeFilter}
+        onClose={() => setModalOpen(false)}
+        onCreated={refresh}
+      />
       <StatusUpdateModal
         open={statusModal.open}
         status={statusModal.status}

@@ -2,6 +2,7 @@ const Reminder = require('../models/Reminder');
 const Task = require('../models/Task');
 const ScheduleEvent = require('../models/ScheduleEvent');
 const User = require('../models/User');
+const { dispatchDueRemindersForUser } = require('../jobs/reminderCron');
 const { canViewTask, idsEqual, parseDate, resolveReminderAt } = require('../utils/taskHelpers');
 
 const populateReminder = (query) =>
@@ -74,6 +75,7 @@ const computeRemindAt = async ({ reminderPreset, customRemindAt, remindAt, taskI
 
 const listReminders = async (req, res) => {
   try {
+    await dispatchDueRemindersForUser(req.user._id);
     const filter = {};
     if (req.user.role !== 'BOSS') {
       filter.userId = req.user._id;

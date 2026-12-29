@@ -1,7 +1,9 @@
 const Notification = require('../models/Notification');
+const { dispatchDueRemindersForUser } = require('../jobs/reminderCron');
 
 const listNotifications = async (req, res) => {
   try {
+    await dispatchDueRemindersForUser(req.user._id);
     const notifications = await Notification.find({ userId: req.user._id }).sort({ createdAt: -1 }).limit(100);
     return res.json({ notifications });
   } catch (error) {
@@ -11,6 +13,7 @@ const listNotifications = async (req, res) => {
 
 const unreadCount = async (req, res) => {
   try {
+    await dispatchDueRemindersForUser(req.user._id);
     const count = await Notification.countDocuments({ userId: req.user._id, isRead: false });
     return res.json({ count });
   } catch (error) {

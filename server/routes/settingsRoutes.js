@@ -10,6 +10,7 @@ const {
   updateCompany,
   listManagedUsers,
   createBusinessHead,
+  updateBusinessHead,
   toggleUserActive,
 } = require('../controllers/settingsController');
 
@@ -23,6 +24,7 @@ router.put('/password', updatePassword);
 router.put('/company', authorizeRoles('BOSS'), uploadCompanyLogo, updateCompany);
 router.get('/users', authorizeRoles('BOSS'), listManagedUsers);
 router.post('/users', authorizeRoles('BOSS'), createBusinessHead);
+router.put('/users/:id', userId, authorizeRoles('BOSS'), updateBusinessHead);
 router.patch('/users/:id/toggle', userId, authorizeRoles('BOSS'), toggleUserActive);
 
 module.exports = router;

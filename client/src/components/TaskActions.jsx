@@ -52,11 +52,13 @@ const TaskActions = ({
         </button>
       )}
 
-      {!pendingRequest && isAssignee && ['IN_PROGRESS', 'DELAYED'].includes(task.status) && (
+      {!pendingRequest && isAssignee && ['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status) && (
         <>
-          <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'COMPLETED')}>
-            {employeeWorkflow ? 'Submit' : 'Complete'}
-          </button>
+          {['IN_PROGRESS', 'DELAYED'].includes(task.status) && (
+            <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'COMPLETED')}>
+              {employeeWorkflow ? 'Submit' : 'Complete'}
+            </button>
+          )}
           {employeeWorkflow && task.status !== 'DELAYED' && (
             <button type="button" className={buttonClass} onClick={() => onStatusPrompt(task, 'DELAYED')}>
               Unable / delayed

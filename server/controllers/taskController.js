@@ -202,7 +202,6 @@ const listTasks = async (req, res) => {
 
     if (normalizedView === 'personal' && req.user.role === 'BOSS') {
       filter.assignedTo = req.user._id;
-      filter.assignedBy = req.user._id;
       filter.$and = [...(filter.$and || []), excludePendingRequests];
     }
 
@@ -647,6 +646,9 @@ const updateTaskStatus = async (req, res) => {
       if (!expectedAt) {
         return res.status(400).json({ message: 'Expected completion date and time is required' });
       }
+      if (expectedAt <= new Date()) {
+        return res.status(400).json({ message: 'Expected completion date & time must be in the future (IST)' });
+      }
       task.status = 'DELAYED';
       task.expectedCompletionAt = expectedAt;
       task.revisedDueAt = expectedAt;
@@ -728,6 +730,10 @@ const updateTaskStatus = async (req, res) => {
     }
 
     await task.save();
+
+    if (['COMPLETED', 'REVIEWED'].includes(task.status)) {
+      await Reminder.deleteMany({ taskId: task._id, isSent: false });
+    }
 
     await logActivity({
       userId: req.user._id,
@@ -979,6 +985,10 @@ const addAttachments = async (req, res) => {
 
     await task.save();
 
+    if (['COMPLETED', 'REVIEWED'].includes(task.status)) {
+      await Reminder.deleteMany({ taskId: task._id, isSent: false });
+    }
+
     await logActivity({
       userId: req.user._id,
       action: 'TASK_ATTACHMENT_UPLOADED',
@@ -1089,6 +1099,10 @@ const updateCompletionNotes = async (req, res) => {
 
     task.completionNotes = String(req.body.completionNotes || '');
     await task.save();
+
+    if (['COMPLETED', 'REVIEWED'].includes(task.status)) {
+      await Reminder.deleteMany({ taskId: task._id, isSent: false });
+    }
 
     await logActivity({
       userId: req.user._id,

@@ -280,6 +280,13 @@ const toggleUserActive = async (req, res) => {
     user.isActive = !user.isActive;
     await user.save();
 
+    await logActivity({
+      userId: req.user._id,
+      action: 'USER_UPDATED',
+      entityType: 'User',
+      entityId: user._id,
+    });
+
     return res.json({
       user: {
         id: user._id,
@@ -294,6 +301,73 @@ const toggleUserActive = async (req, res) => {
   }
 };
 
+const updateBusinessHead = async (req, res) => {
+  try {
+    if (req.user.role !== 'BOSS') {
+      return res.status(403).json({ message: 'Only the Admin can edit Business Head accounts' });
+    }
+
+    const user = await User.findById(req.params.id);
+    if (!user) {
+      return res.status(404).json({ message: 'Business Head account not found' });
+    }
+    if (user.role !== 'BUSINESS_HEAD') {
+      return res.status(400).json({ message: 'Only Business Head accounts can be edited here' });
+    }
+
+    const name = String(req.body.name || '').trim();
+    const email = String(req.body.email || '').toLowerCase().trim();
+    const password = String(req.body.password || '');
+
+    if (!name) {
+      return res.status(400).json({ message: 'Name is required' });
+    }
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      return res.status(400).json({ message: 'A valid email address is required' });
+    }
+
+    const duplicate = await User.findOne({ email, _id: { $ne: user._id } });
+    if (duplicate) {
+      return res.status(409).json({ message: 'An account with this email already exists' });
+    }
+
+    user.name = name;
+    user.email = email;
+
+    if (password) {
+      if (password.length < 6) {
+        return res.status(400).json({ message: 'New password must be at least 6 characters' });
+      }
+      user.passwordHash = await bcrypt.hash(password, 10);
+    }
+
+    await user.save();
+    await logActivity({
+      userId: req.user._id,
+      action: 'USER_UPDATED',
+      entityType: 'User',
+      entityId: user._id,
+    });
+
+    return res.json({
+      user: {
+        id: user._id,
+        name: user.name,
+        email: user.email,
+        role: user.role,
+        isActive: user.isActive,
+        createdAt: user.createdAt,
+      },
+    });
+  } catch (error) {
+    if (error?.code === 11000) {
+      return res.status(409).json({ message: 'An account with this email already exists' });
+    }
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to update Business Head account' });
+  }
+};
+
 module.exports = {
   getSettings,
   updateProfile,
@@ -301,5 +375,6 @@ module.exports = {
   updateCompany,
   listManagedUsers,
   createBusinessHead,
+  updateBusinessHead,
   toggleUserActive,
 };

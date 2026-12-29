@@ -202,9 +202,14 @@ const RemindersPage = () => {
     }
   };
 
+  const availableTasks = useMemo(() => {
+    if (!isBoss || !form.userId || form.userId === currentUserId) return tasks;
+    return tasks.filter((task) => userIdOf(task.assignedTo) === form.userId);
+  }, [tasks, isBoss, form.userId, currentUserId]);
+
   const selectedTask = useMemo(
-    () => tasks.find((task) => task._id === form.taskId) || null,
-    [tasks, form.taskId]
+    () => availableTasks.find((task) => task._id === form.taskId) || null,
+    [availableTasks, form.taskId]
   );
 
   const selectedEvent = useMemo(
@@ -605,6 +610,7 @@ const RemindersPage = () => {
                       setForm((current) => ({
                         ...current,
                         userId: event.target.value,
+                        taskId: current.linkType === 'task' ? '' : current.taskId,
                         eventId: current.linkType === 'event' ? '' : current.eventId,
                       }))
                     }
@@ -659,7 +665,7 @@ const RemindersPage = () => {
                     className="mt-1 w-full rounded-md border border-slate-200 px-3 py-2 text-sm"
                   >
                     <option value="">Select an active task</option>
-                    {tasks.map((task) => {
+                    {availableTasks.map((task) => {
                       const anchor = task.dueAt || task.startAt;
                       const ownerTag = isBoss && task.assignedTo?.name ? ` · ${task.assignedTo.name}` : '';
                       return (
@@ -670,8 +676,10 @@ const RemindersPage = () => {
                       );
                     })}
                   </select>
-                  {tasks.length === 0 ? (
-                    <span className="mt-1 block text-xs text-slate-400">No active tasks available.</span>
+                  {availableTasks.length === 0 ? (
+                    <span className="mt-1 block text-xs text-slate-400">
+                      No active tasks available for the selected user.
+                    </span>
                   ) : null}
                 </label>
               ) : null}

@@ -17,11 +17,13 @@ const formatIstDateTime = (value) =>
     hour12: true,
   }).format(value);
 
-const dispatchDueReminders = async (now) => {
-  const dueReminders = await Reminder.find({
+const dispatchDueReminders = async (now, userId = null) => {
+  const filter = {
     isSent: false,
     remindAt: { $lte: now },
-  }).populate('userId', 'isActive notificationPrefs');
+    ...(userId ? { userId } : {}),
+  };
+  const dueReminders = await Reminder.find(filter).populate('userId', 'isActive notificationPrefs');
 
   for (const reminder of dueReminders) {
     const owner = reminder.userId;
@@ -44,6 +46,15 @@ const dispatchDueReminders = async (now) => {
 
     reminder.isSent = true;
     await reminder.save();
+  }
+};
+
+const dispatchDueRemindersForUser = async (userId, now = new Date()) => {
+  if (!userId) return;
+  try {
+    await dispatchDueReminders(now, userId);
+  } catch (error) {
+    console.error('User reminder dispatch failed:', error.message);
   }
 };
 
@@ -166,5 +177,6 @@ const startReminderCron = () => {
 module.exports = {
   startReminderCron,
   runReminderJobs,
+  dispatchDueRemindersForUser,
   sendDailyReportReminders,
 };

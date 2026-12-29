@@ -8,7 +8,7 @@ const signToken = (user) =>
 
 const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password, role } = req.body;
 
     if (!email || !password) {
       return res.status(400).json({ message: 'Email and password are required' });
@@ -22,6 +22,13 @@ const login = async (req, res) => {
 
     if (!user.isActive) {
       return res.status(403).json({ message: 'This account is inactive' });
+    }
+
+    if (role && ['BOSS', 'BUSINESS_HEAD'].includes(role) && user.role !== role) {
+      const targetLabel = user.role === 'BOSS' ? 'Admin' : 'Business Head';
+      return res.status(403).json({
+        message: `This account belongs to ${targetLabel}. Select ${targetLabel} above to sign in.`,
+      });
     }
 
     const matches = await bcrypt.compare(password, user.passwordHash);
