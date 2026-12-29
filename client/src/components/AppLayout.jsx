@@ -4,11 +4,12 @@ import {
   Bell,
   CalendarDays,
   CheckSquare,
-  ChevronRight,
   LayoutDashboard,
   LogOut,
   Menu,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Search,
   Settings,
@@ -50,6 +51,14 @@ const readStoredTheme = () => {
   }
 };
 
+const readSidebarCollapsed = () => {
+  try {
+    return localStorage.getItem('workdesk_sidebar_collapsed') === '1';
+  } catch {
+    return false;
+  }
+};
+
 const AppLayout = () => {
   const { user, logout, isBoss } = useAuth();
   const navItems = useMemo(
@@ -57,9 +66,9 @@ const AppLayout = () => {
       { to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, group: 'main' },
       { to: '/tasks', label: isBoss ? 'Tasks & assignments' : 'My tasks', icon: CheckSquare, group: 'main' },
       { to: '/schedule', label: 'Schedule', icon: CalendarDays, group: 'main' },
-      { to: '/reminders', label: 'Reminders', icon: Bell, group: 'main', badge: true },
+      { to: '/reminders', label: 'Reminders', icon: Bell, group: 'account', badge: true },
       ...(isBoss ? [{ to: '/employees', label: 'Employees', icon: Users, group: 'workspace' }] : []),
-      { to: '/settings', label: 'Settings', icon: Settings, group: 'workspace' },
+      { to: '/settings', label: 'Settings', icon: Settings, group: 'account' },
     ],
     [isBoss]
   );
@@ -67,6 +76,8 @@ const AppLayout = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [collapsed, setCollapsed] = useState(readSidebarCollapsed);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isDark, setIsDark] = useState(readStoredTheme);
   const [quickSearch, setQuickSearch] = useState('');
@@ -87,6 +98,14 @@ const AppLayout = () => {
     }
   }, [isDark]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem('workdesk_sidebar_collapsed', collapsed ? '1' : '0');
+    } catch {
+      // ignore storage failure
+    }
+  }, [collapsed]);
+
   const handleLogout = () => {
     logout();
     navigate('/login', { replace: true });
@@ -95,6 +114,7 @@ const AppLayout = () => {
   const handleQuickSearch = (event) => {
     event.preventDefault();
     const term = quickSearch.trim();
+    setMobileSearchOpen(false);
     navigate(term ? `/tasks?search=${encodeURIComponent(term)}` : '/tasks');
   };
 
@@ -138,187 +158,243 @@ const AppLayout = () => {
   const companyName = user?.companyName || COMPANY.name;
   const mainNav = navItems.filter((item) => item.group === 'main');
   const workspaceNav = navItems.filter((item) => item.group === 'workspace');
+  const accountNav = navItems.filter((item) => item.group === 'account');
 
-  const renderNavGroup = (items) => (
+  const renderNavGroup = (items, isRail) => (
     <div className="space-y-1">
       {items.map(({ to, label, icon: Icon, badge }) => (
         <NavLink
           key={to}
           to={to}
+          title={isRail ? label : undefined}
           onClick={() => setSidebarOpen(false)}
-          className={({ isActive }) => `ins-nav-link group ${isActive ? 'ins-nav-link-active' : ''}`}
+          className={({ isActive }) =>
+            `ins-nav-link ${isRail ? 'ins-nav-link-rail' : ''} ${isActive ? 'ins-nav-link-active' : ''}`
+          }
         >
-          {({ isActive }) => (
-            <>
-              <span
-                className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-lg transition ${
-                  isActive
-                    ? 'bg-blue-600 text-white shadow-sm shadow-blue-600/30'
-                    : 'bg-slate-100 text-slate-500 group-hover:bg-white group-hover:text-slate-800 dark:bg-white/5 dark:text-slate-400 dark:group-hover:bg-white/10 dark:group-hover:text-white'
-                }`}
-              >
-                <Icon size={16} />
-              </span>
-              <span className="flex-1 truncate">{label}</span>
-              {badge && unreadCount > 0 ? (
-                <span className="rounded-full bg-rose-500 px-1.5 py-0.5 text-[10px] font-semibold leading-none text-white">
-                  {unreadCount > 9 ? '9+' : unreadCount}
-                </span>
-              ) : isActive ? (
-                <span className="h-1.5 w-1.5 rounded-full bg-blue-600 dark:bg-sky-400" />
-              ) : null}
-            </>
-          )}
+          <span className="relative flex shrink-0 items-center justify-center">
+            <Icon size={17} strokeWidth={1.8} />
+            {isRail && badge && unreadCount > 0 ? (
+              <span className="absolute -right-1 -top-1 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#121215]" />
+            ) : null}
+          </span>
+          {!isRail ? <span className="flex-1 truncate">{label}</span> : null}
+          {!isRail && badge && unreadCount > 0 ? (
+            <span className="inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-zinc-200 px-1.5 text-[10px] font-semibold leading-none text-zinc-800 dark:bg-zinc-800 dark:text-zinc-200">
+              {unreadCount > 9 ? '9+' : unreadCount}
+            </span>
+          ) : null}
         </NavLink>
       ))}
     </div>
   );
 
-  const sidebar = (
+  const renderSidebarContent = ({ isRail = false, showDesktopCollapse = true } = {}) => (
     <div className="flex h-full flex-col">
-      {/* Brand Block */}
-      <div className="border-b border-slate-200/80 px-4 py-4 dark:border-white/10">
+      {/* Header Lockup + Rail Toggle */}
+      <div
+        className={`flex items-center border-b border-zinc-200/80 px-4 py-4 dark:border-zinc-800 ${
+          isRail ? 'justify-center px-2' : 'justify-between gap-2'
+        }`}
+      >
         <Link
           to="/dashboard"
+          title={companyName}
           onClick={() => setSidebarOpen(false)}
-          className="flex items-center gap-3 rounded-2xl p-1.5 transition hover:bg-slate-50 dark:hover:bg-white/5"
+          className={`flex min-w-0 items-center gap-2.5 ${isRail ? 'justify-center' : ''}`}
         >
           {logoSrc ? (
             <img
               src={logoSrc}
               alt=""
-              className="h-10 w-10 rounded-xl object-cover ring-1 ring-slate-200 dark:ring-white/20"
+              className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-zinc-200 dark:ring-zinc-700"
             />
           ) : (
-            <BrandMark />
+            <BrandMark size="sm" />
           )}
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-bold tracking-tight text-slate-900 dark:text-white">
+          {!isRail ? (
+            <span className="truncate text-[13.5px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100">
               {companyName}
-            </p>
-            <div className="mt-0.5 flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              <p className="truncate text-[11px] font-medium text-slate-500 dark:text-slate-400">
-                {roleLabel(user?.role)} Portal
-              </p>
-            </div>
-          </div>
+            </span>
+          ) : null}
         </Link>
+
+        {showDesktopCollapse && !isRail ? (
+          <button
+            type="button"
+            onClick={() => setCollapsed(true)}
+            title="Collapse sidebar"
+            aria-label="Collapse sidebar"
+            className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-zinc-200/60 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200 lg:inline-flex"
+          >
+            <PanelLeftClose size={15} />
+          </button>
+        ) : null}
       </div>
 
-      {/* Grouped Navigation */}
-      <nav className="flex-1 space-y-6 overflow-y-auto px-3 py-5">
+      {/* Minimalist Grouped Navigation */}
+      <nav className={`flex-1 overflow-y-auto py-4 ${isRail ? 'space-y-4 px-2' : 'space-y-4 px-3'}`}>
         <div>
-          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
-            {panelLabel(user?.role)}
-          </p>
-          {renderNavGroup(mainNav)}
+          {!isRail ? (
+            <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
+              {panelLabel(user?.role)}
+            </p>
+          ) : null}
+          {renderNavGroup(mainNav, isRail)}
         </div>
 
-        <div>
-          <p className="px-3 pb-2 text-[10px] font-bold uppercase tracking-[0.18em] text-slate-400 dark:text-slate-500">
-            Workspace
-          </p>
-          {renderNavGroup(workspaceNav)}
+        {workspaceNav.length > 0 ? (
+          <div className="ins-sidebar-divider pt-4">
+            {!isRail ? (
+              <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
+                Team
+              </p>
+            ) : null}
+            {renderNavGroup(workspaceNav, isRail)}
+          </div>
+        ) : null}
+
+        <div className="ins-sidebar-divider pt-4">
+          {!isRail ? (
+            <p className="px-3 pb-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-zinc-400 dark:text-zinc-500">
+              Account
+            </p>
+          ) : null}
+          {renderNavGroup(accountNav, isRail)}
         </div>
       </nav>
 
-      {/* Bottom Profile Card + Sign Out */}
-      <div className="border-t border-slate-200/80 p-3.5 dark:border-white/10">
-        <Link
-          to="/settings"
-          onClick={() => setSidebarOpen(false)}
-          className="flex items-center gap-3 rounded-2xl border border-slate-200/80 bg-slate-50/80 p-2.5 transition hover:border-blue-300 hover:bg-white dark:border-white/10 dark:bg-white/5 dark:hover:border-blue-500/40 dark:hover:bg-white/10"
-        >
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-blue-600 to-cyan-500 text-xs font-bold text-white shadow-sm">
-            {userInitials(user?.name, user?.email)}
+      {/* Bottom Profile Pill */}
+      <div className={`border-t border-zinc-200/80 p-3 dark:border-zinc-800 ${isRail ? 'px-2' : ''}`}>
+        {isRail ? (
+          <div className="flex flex-col items-center gap-2">
+            {showDesktopCollapse ? (
+              <button
+                type="button"
+                onClick={() => setCollapsed(false)}
+                title="Expand sidebar"
+                aria-label="Expand sidebar"
+                className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:bg-zinc-200/60 hover:text-zinc-800 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              >
+                <PanelLeftOpen size={15} />
+              </button>
+            ) : null}
+            <Link
+              to="/settings"
+              title={`${user?.name || 'Profile'} (${roleLabel(user?.role)})`}
+              className="flex h-9 w-9 items-center justify-center rounded-full bg-zinc-900 text-xs font-semibold text-white ring-1 ring-zinc-300 dark:bg-zinc-100 dark:text-zinc-900 dark:ring-zinc-700"
+            >
+              {userInitials(user?.name, user?.email)}
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="flex h-8 w-8 items-center justify-center rounded-full text-zinc-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-300"
+            >
+              <LogOut size={15} />
+            </button>
           </div>
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-xs font-semibold text-slate-900 dark:text-white">
-              {user?.name}
-            </p>
-            <p className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-              {roleLabel(user?.role)}
-            </p>
+        ) : (
+          <div className="flex items-center gap-2.5 rounded-2xl border border-zinc-200/90 bg-white px-2.5 py-2 shadow-[0_1px_2px_rgba(0,0,0,0.03)] dark:border-zinc-800 dark:bg-zinc-900/90">
+            <Link
+              to="/settings"
+              onClick={() => setSidebarOpen(false)}
+              className="flex min-w-0 flex-1 items-center gap-2.5"
+            >
+              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-zinc-900 text-[11px] font-semibold text-white dark:bg-zinc-100 dark:text-zinc-900">
+                {userInitials(user?.name, user?.email)}
+              </div>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                  {user?.name}
+                </p>
+                <p className="truncate text-[10.5px] text-zinc-500 dark:text-zinc-400">
+                  {roleLabel(user?.role)}
+                </p>
+              </div>
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              title="Sign out"
+              aria-label="Sign out"
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-zinc-400 transition hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
+            >
+              <LogOut size={14} />
+            </button>
           </div>
-          <ChevronRight size={14} className="shrink-0 text-slate-400" />
-        </Link>
-
-        <button
-          type="button"
-          onClick={handleLogout}
-          className="mt-2.5 flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-600 transition hover:border-rose-200 hover:bg-rose-50 hover:text-rose-600 dark:border-white/10 dark:bg-white/5 dark:text-slate-300 dark:hover:border-rose-500/30 dark:hover:bg-rose-950/40 dark:hover:text-rose-300"
-        >
-          <LogOut size={14} />
-          Sign out
-        </button>
+        )}
       </div>
     </div>
   );
 
   return (
     <div className="min-h-screen app-shell-main">
-      <aside className="ins-sidebar fixed inset-y-0 left-0 z-40 hidden w-[17rem] lg:block">
-        {sidebar}
+      {/* Desktop Sidebar (Collapsible Rail <-> Expanded) */}
+      <aside
+        className={`ins-sidebar fixed inset-y-0 left-0 z-40 hidden transition-[width] duration-200 lg:block ${
+          collapsed ? 'w-[4.5rem]' : 'w-[15.75rem]'
+        }`}
+      >
+        {renderSidebarContent({ isRail: collapsed, showDesktopCollapse: true })}
       </aside>
 
+      {/* Mobile Drawer Sidebar */}
       {sidebarOpen && (
         <div className="fixed inset-0 z-50 lg:hidden">
           <button
             type="button"
-            className="absolute inset-0 bg-slate-950/55 backdrop-blur-[2px]"
+            className="absolute inset-0 bg-zinc-950/50 backdrop-blur-[2px]"
             aria-label="Close menu"
             onClick={() => setSidebarOpen(false)}
           />
-          <aside className="ins-sidebar relative z-50 h-full w-[min(18rem,92vw)] max-w-sm shadow-2xl">
+          <aside className="ins-sidebar relative z-50 h-full w-[min(17.5rem,88vw)] shadow-2xl">
             <button
               type="button"
-              className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100 dark:text-slate-300 dark:hover:bg-white/10"
+              className="absolute right-3 top-3.5 rounded-lg p-1.5 text-zinc-500 hover:bg-zinc-100 dark:text-zinc-400 dark:hover:bg-zinc-800"
               onClick={() => setSidebarOpen(false)}
               aria-label="Close sidebar"
             >
               <X size={18} />
             </button>
-            {sidebar}
+            {renderSidebarContent({ isRail: false, showDesktopCollapse: false })}
           </aside>
         </div>
       )}
 
-      <div className="lg:pl-[17rem]">
-        <header className="ins-topbar sticky top-0 z-30 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-6">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 sm:gap-4">
-            <div className="flex min-w-0 items-center gap-3">
+      <div className={`transition-[padding] duration-200 ${collapsed ? 'lg:pl-[4.5rem]' : 'lg:pl-[15.75rem]'}`}>
+        {/* Clean Minimal Sticky Header */}
+        <header className="ins-topbar sticky top-0 z-30 pt-[env(safe-area-inset-top)]">
+          <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:h-16 sm:px-6">
+            <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
               <button
                 type="button"
-                className="ins-touch-btn rounded-xl border border-slate-200 bg-white p-2 text-slate-600 shadow-xs hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 max-lg:inline-flex lg:hidden"
+                className="ins-touch-btn inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 lg:hidden"
                 onClick={() => setSidebarOpen(true)}
                 aria-label="Open menu"
               >
-                <Menu size={20} />
+                <Menu size={18} />
               </button>
+
               <div className="min-w-0">
-                <div className="hidden items-center gap-1.5 text-[11px] font-medium text-slate-400 dark:text-slate-500 sm:flex">
+                <div className="hidden items-center gap-1.5 text-[11px] font-medium text-zinc-400 dark:text-zinc-500 sm:flex">
                   <span className="truncate">{companyName}</span>
                   <span>/</span>
-                  <span className="text-slate-600 dark:text-slate-300">{pageTitle}</span>
+                  <span className="text-zinc-600 dark:text-zinc-300">{pageTitle}</span>
                 </div>
-                <div className="flex items-center gap-2.5">
-                  <h1 className="truncate text-base font-bold tracking-tight text-slate-900 dark:text-slate-100 sm:text-lg">
-                    {pageTitle}
-                  </h1>
-                  <span className="hidden items-center gap-1.5 rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2 py-0.5 text-[10px] font-semibold text-emerald-700 dark:border-emerald-800/70 dark:bg-emerald-950/50 dark:text-emerald-300 xl:inline-flex">
-                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-                    IST Sync
-                  </span>
-                </div>
+                <h1 className="truncate text-[15px] font-bold tracking-tight text-zinc-900 dark:text-zinc-100 sm:text-[17px]">
+                  {pageTitle}
+                </h1>
               </div>
             </div>
 
-            <div className="flex items-center gap-2 sm:gap-2.5">
+            <div className="flex items-center gap-1.5 sm:gap-2">
               <form onSubmit={handleQuickSearch} className="relative hidden md:block">
                 <Search
                   size={14}
-                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400"
+                  className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400"
                 />
                 <input
                   type="search"
@@ -326,13 +402,22 @@ const AppLayout = () => {
                   onChange={(event) => setQuickSearch(event.target.value)}
                   placeholder="Search tasks…"
                   aria-label="Quick search tasks"
-                  className="h-9 w-56 rounded-full border border-slate-200 bg-slate-50/90 pl-9 pr-3.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:w-68 focus:border-blue-500 focus:bg-white focus:ring-2 focus:ring-blue-500/15 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200 dark:focus:bg-slate-900"
+                  className="h-9 w-52 rounded-full border border-zinc-200/90 bg-zinc-100/70 pl-8.5 pr-3.5 text-xs text-zinc-800 outline-none transition placeholder:text-zinc-400 focus:w-64 focus:border-zinc-400 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200 dark:focus:border-zinc-600 dark:focus:bg-zinc-950"
                 />
               </form>
 
+              <button
+                type="button"
+                onClick={() => setMobileSearchOpen((v) => !v)}
+                aria-label="Toggle task search"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 md:hidden"
+              >
+                <Search size={15} />
+              </button>
+
               <Link
                 to={isBoss ? '/tasks' : '/tasks?view=my'}
-                className="hidden items-center gap-1.5 rounded-full bg-blue-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm shadow-blue-600/25 transition hover:bg-blue-700 xl:inline-flex"
+                className="hidden h-9 items-center gap-1.5 rounded-full bg-zinc-900 px-3.5 text-xs font-semibold text-white transition hover:bg-zinc-800 dark:bg-zinc-100 dark:text-zinc-900 dark:hover:bg-white sm:inline-flex"
               >
                 <Plus size={14} />
                 {isBoss ? 'New Task' : 'Tasks'}
@@ -343,20 +428,20 @@ const AppLayout = () => {
                 onClick={() => setIsDark((current) => !current)}
                 aria-label={isDark ? 'Switch to light theme' : 'Switch to dark theme'}
                 title={isDark ? 'Light mode' : 'Dark mode'}
-                className="flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
-                {isDark ? <Sun size={16} /> : <Moon size={16} />}
+                {isDark ? <Sun size={15} /> : <Moon size={15} />}
               </button>
 
               <button
                 type="button"
-                className="relative flex h-9 w-9 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-600 shadow-xs transition hover:border-slate-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200 dark:hover:bg-slate-700"
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
                 aria-label="Notifications"
                 onClick={() => navigate('/reminders?tab=notifications')}
               >
-                <Bell size={16} />
+                <Bell size={15} />
                 {unreadCount > 0 ? (
-                  <span className="absolute -right-1 -top-1 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[10px] font-bold leading-none text-white ring-2 ring-white dark:ring-slate-900">
+                  <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-[1rem] items-center justify-center rounded-full bg-rose-500 px-1 text-[9.5px] font-bold leading-none text-white ring-2 ring-white dark:ring-zinc-950">
                     {unreadCount > 9 ? '9+' : unreadCount}
                   </span>
                 ) : null}
@@ -364,17 +449,40 @@ const AppLayout = () => {
 
               <Link
                 to="/settings"
-                className="hidden items-center gap-2 rounded-full border border-slate-200 bg-white py-1 pl-1.5 pr-3 shadow-xs transition hover:border-blue-300 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 sm:inline-flex"
+                title="Account settings"
+                className="hidden items-center gap-2 rounded-full border border-zinc-200 bg-white py-1 pl-1 pr-3 transition hover:border-zinc-300 hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:hover:border-zinc-700 lg:inline-flex"
               >
-                <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-gradient-to-br from-blue-600 to-cyan-500 text-[10px] font-bold text-white">
+                <span className="flex h-6.5 w-6.5 items-center justify-center rounded-full bg-zinc-900 text-[10px] font-bold text-white dark:bg-zinc-100 dark:text-zinc-900">
                   {userInitials(user?.name, user?.email)}
                 </span>
-                <span className="max-w-[7.5rem] truncate text-xs font-semibold text-slate-700 dark:text-slate-200">
+                <span className="max-w-[7rem] truncate text-xs font-semibold text-zinc-700 dark:text-zinc-200">
                   {user?.name || roleLabel(user?.role)}
                 </span>
               </Link>
             </div>
           </div>
+
+          {mobileSearchOpen && (
+            <form
+              onSubmit={handleQuickSearch}
+              className="border-t border-zinc-200/80 px-4 py-2.5 dark:border-zinc-800 md:hidden"
+            >
+              <div className="relative">
+                <Search
+                  size={14}
+                  className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-zinc-400"
+                />
+                <input
+                  type="search"
+                  autoFocus
+                  value={quickSearch}
+                  onChange={(event) => setQuickSearch(event.target.value)}
+                  placeholder="Search tasks by title or description…"
+                  className="h-10 w-full rounded-full border border-zinc-200 bg-zinc-50 pl-9 pr-4 text-sm text-zinc-900 outline-none focus:border-zinc-400 focus:bg-white dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+                />
+              </div>
+            </form>
+          )}
         </header>
 
         <main className="ins-main-with-bottom-nav px-4 py-5 sm:px-6 sm:py-6 lg:px-8">

@@ -215,64 +215,85 @@ html.dark .ins-role-switch button[aria-selected='true'] {
 }
 
 .ins-sidebar {
-  background: #ffffff;
-  border-right: 1px solid var(--ins-border);
-  box-shadow: 4px 0 24px -12px rgba(15, 23, 42, 0.08);
+  background: #fafafa;
+  border-right: 1px solid #e4e4e7;
 }
 
 html.dark .ins-sidebar {
-  background: linear-gradient(180deg, #0b1120 0%, #0f172a 100%);
-  border-right: 1px solid rgba(255, 255, 255, 0.08);
-  box-shadow: 6px 0 32px -12px rgba(0, 0, 0, 0.55);
+  background: #121215;
+  border-right: 1px solid #26262a;
 }
 
 .ins-nav-link {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 0.75rem;
-  border-radius: 0.8rem;
-  padding: 0.6rem 0.8rem;
-  font-size: 0.85rem;
+  gap: 0.72rem;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  padding: 0.54rem 0.85rem;
+  font-size: 0.845rem;
   font-weight: 500;
-  color: #475569;
-  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease, transform 0.12s ease;
+  color: #52525b;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
 .ins-nav-link:hover {
-  background: #f1f5f9;
-  color: #0f172a;
+  background: rgba(24, 24, 27, 0.045);
+  color: #09090b;
 }
 
 html.dark .ins-nav-link {
-  color: #cbd5e1;
+  color: #a1a1aa;
 }
 
 html.dark .ins-nav-link:hover {
-  background: rgba(255, 255, 255, 0.07);
-  color: #f8fafc;
+  background: rgba(255, 255, 255, 0.055);
+  color: #fafafa;
+}
+
+.ins-nav-link-rail {
+  width: 2.5rem;
+  height: 2.5rem;
+  margin-left: auto;
+  margin-right: auto;
+  justify-content: center;
+  padding: 0;
 }
 
 .ins-nav-link-active {
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.12), rgba(14, 165, 233, 0.06));
-  color: #1d4ed8;
+  background: #ffffff;
+  border-color: #d4d4d8;
+  color: #09090b;
   font-weight: 600;
-  box-shadow: inset 0 0 0 1px rgba(37, 99, 235, 0.22);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.04);
 }
 
 .ins-nav-link-active:hover {
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.16), rgba(14, 165, 233, 0.08));
-  color: #1d4ed8;
+  background: #ffffff;
+  border-color: #d4d4d8;
+  color: #09090b;
 }
 
 html.dark .ins-nav-link-active {
-  background: linear-gradient(90deg, rgba(37, 99, 235, 0.34), rgba(14, 165, 233, 0.14));
+  background: rgba(255, 255, 255, 0.06);
+  border-color: #3f3f46;
   color: #ffffff;
-  box-shadow: inset 0 0 0 1px rgba(96, 165, 250, 0.38);
+  box-shadow: none;
 }
 
 html.dark .ins-nav-link-active:hover {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: #52525b;
   color: #ffffff;
+}
+
+.ins-sidebar-divider {
+  border-top: 1px solid #e4e4e7;
+}
+
+html.dark .ins-sidebar-divider {
+  border-top-color: #26262a;
 }
 
 .app-shell-main {
@@ -377,8 +398,17 @@ html.dark .hover\:bg-slate-800:hover {
 }
 
 html.dark .ins-bottom-nav {
-  background: rgba(15, 22, 36, 0.94);
-  border-top-color: #1e293b;
+  background: rgba(18, 18, 21, 0.94);
+  border-top-color: #27272a;
+}
+
+html.dark .ins-bottom-nav-item {
+  color: #a1a1aa;
+}
+
+html.dark .ins-bottom-nav-item-active {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
 }
 
 .ins-safe-bottom {
