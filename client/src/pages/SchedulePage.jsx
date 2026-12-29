@@ -122,8 +122,17 @@ const SchedulePage = () => {
   const paramView = searchParams.get('view');
   const paramTaskId = searchParams.get('taskId');
 
+  const defaultView = isBoss ? 'all' : 'own';
+  const resolveInitialView = (raw) => {
+    if (isBoss) {
+      if (raw === 'own' || raw === 'other' || raw === 'all') return raw;
+      return 'all';
+    }
+    return raw === 'other' ? 'other' : 'own';
+  };
+
   const initialDate = isValidDateKey(paramDate) ? paramDate : todayKey;
-  const initialView = paramView === 'other' ? 'other' : 'own';
+  const initialView = resolveInitialView(paramView);
 
   const [date, setDate] = useState(initialDate);
   const [monthKey, setMonthKey] = useState(monthKeyFromDateKey(initialDate));
@@ -146,14 +155,14 @@ const SchedulePage = () => {
   const [deleting, setDeleting] = useState(false);
 
   const currentUserId = userIdOf(user);
-  const canAddOwn = view === 'own';
+  const canAddOwn = view === 'own' || (isBoss && view === 'all');
   const otherRoleLabel = isBoss ? 'Employee' : 'Admin';
   const showTasksSection = isBoss || view === 'own' ? tasksVisible : false;
 
   const syncUrl = (nextDate, nextView) => {
     const params = {};
     if (nextDate && nextDate !== todayKey) params.date = nextDate;
-    if (nextView === 'other') params.view = 'other';
+    if (nextView && nextView !== defaultView) params.view = nextView;
     setSearchParams(params, { replace: true });
   };
 
@@ -177,12 +186,12 @@ const SchedulePage = () => {
       setMonthKey(monthKeyFromDateKey(paramDate));
       setSelectedEventId(null);
     }
-    const nextView = paramView === 'other' ? 'other' : 'own';
+    const nextView = resolveInitialView(paramView);
     if (nextView !== view) {
       setView(nextView);
       setSelectedEventId(null);
     }
-  }, [paramDate, paramView]);
+  }, [paramDate, paramView, isBoss]);
 
   useEffect(() => {
     if (!paramTaskId) return;
@@ -192,13 +201,14 @@ const SchedulePage = () => {
         const t = data.task;
         if (t) {
           const { dateKey: targetDateKey, prefill: taskPrefill } = buildTaskPrefill(t, date);
-          setView('own');
+          const nextView = isBoss ? 'all' : 'own';
+          setView(nextView);
           setDate(targetDateKey);
           setMonthKey(monthKeyFromDateKey(targetDateKey));
           setEditing(null);
           setPrefill(taskPrefill);
           setModalOpen(true);
-          syncUrl(targetDateKey, 'own');
+          syncUrl(targetDateKey, nextView);
         }
       })
       .catch(() => {});
@@ -207,7 +217,9 @@ const SchedulePage = () => {
   const loadMonthMarkers = async () => {
     try {
       const params = { month: monthKey, view };
-      if (isBoss && view === 'other' && sharedUserFilter) params.userId = sharedUserFilter;
+      if (isBoss && (view === 'other' || view === 'all') && sharedUserFilter) {
+        params.userId = sharedUserFilter;
+      }
       const { data } = await api.get('/schedule', { params });
       setBusyDates(data.busyDates || []);
       setBusyTaskDates(data.busyTaskDates || []);
@@ -221,7 +233,9 @@ const SchedulePage = () => {
     if (!silent) setLoading(true);
     try {
       const params = { date, view };
-      if (isBoss && view === 'other' && sharedUserFilter) params.userId = sharedUserFilter;
+      if (isBoss && (view === 'other' || view === 'all') && sharedUserFilter) {
+        params.userId = sharedUserFilter;
+      }
       const { data } = await api.get('/schedule', { params });
       const loaded = data.events || [];
       setEvents(loaded);
@@ -263,8 +277,18 @@ const SchedulePage = () => {
 
   const canManage = (event) => {
     if (userIdOf(event.userId) === currentUserId) return true;
-    return isBoss && !event.isPrivate;
+    return isBoss;
   };
+
+  const myOverlapEvents = useMemo(
+    () =>
+      events.filter(
+        (ev) =>
+          userIdOf(ev.userId) === currentUserId ||
+          (ev.participants || []).some((p) => userIdOf(p) === currentUserId)
+      ),
+    [events, currentUserId]
+  );
 
   const canTogglePrivateForForm = !editing || userIdOf(editing.userId) === currentUserId;
 
@@ -298,13 +322,14 @@ const SchedulePage = () => {
 
   const openCreateForTask = (task) => {
     const { dateKey: targetDateKey, prefill: taskPrefill } = buildTaskPrefill(task, date);
-    setView('own');
+    const nextView = isBoss ? 'all' : 'own';
+    setView(nextView);
     setDate(targetDateKey);
     setMonthKey(monthKeyFromDateKey(targetDateKey));
     setEditing(null);
     setPrefill(taskPrefill);
     setModalOpen(true);
-    syncUrl(targetDateKey, 'own');
+    syncUrl(targetDateKey, nextView);
   };
 
   const openEdit = (event) => {
@@ -404,9 +429,11 @@ const SchedulePage = () => {
   const tasksSubtitle =
     view === 'other'
       ? 'Active Employee tasks due or starting on this day.'
-      : isBoss
-        ? 'Active team & personal tasks due or starting on this day.'
-        : 'Your active tasks due or starting on this day.';
+      : view === 'all'
+        ? 'All active team & personal tasks due or starting on this day.'
+        : isBoss
+          ? 'Your personal active tasks due or starting on this day.'
+          : 'Your active tasks due or starting on this day.';
 
   return (
     <div className="space-y-4">
@@ -414,7 +441,9 @@ const SchedulePage = () => {
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">Schedule</h1>
           <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-            IST calendar · {isBoss ? 'Admin' : 'Employee'} · shared view shows non-private {otherRoleLabel} items
+            {isBoss
+              ? 'IST calendar · Admin · All Employee personal & shared schedules appear here automatically'
+              : 'IST calendar · Employee · Your schedule is synced live with Admin (other Employees cannot see it)'}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -446,28 +475,45 @@ const SchedulePage = () => {
 
       <div className="grid gap-4 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)] lg:items-start xl:grid-cols-[minmax(0,23.5rem)_minmax(0,1fr)]">
         <section className="page-card p-4 lg:sticky lg:top-4 lg:self-start">
-          <div className="mb-3 grid grid-cols-2 gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900/70">
+          <div
+            className={`mb-3 grid gap-1 rounded-xl border border-slate-200 bg-slate-50 p-1 dark:border-slate-800 dark:bg-slate-900/70 ${
+              isBoss ? 'grid-cols-3' : 'grid-cols-2'
+            }`}
+          >
+            {isBoss ? (
+              <button
+                type="button"
+                onClick={() => handleViewChange('all')}
+                className={`rounded-lg px-2 py-1.5 text-xs font-medium transition ${
+                  view === 'all'
+                    ? 'bg-slate-900 text-white shadow-sm'
+                    : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
+                }`}
+              >
+                All
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => handleViewChange('own')}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`rounded-lg px-2 py-1.5 text-xs font-medium transition ${
                 view === 'own'
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
-              My calendar
+              {isBoss ? 'Mine' : 'My calendar'}
             </button>
             <button
               type="button"
               onClick={() => handleViewChange('other')}
-              className={`rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`rounded-lg px-2 py-1.5 text-xs font-medium transition ${
                 view === 'other'
                   ? 'bg-slate-900 text-white shadow-sm'
                   : 'text-slate-600 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100'
               }`}
             >
-              {otherRoleLabel} shared
+              {isBoss ? 'Employees' : 'Admin shared'}
             </button>
           </div>
 
@@ -502,20 +548,27 @@ const SchedulePage = () => {
                   {formatISTDate(date)}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
-                  {view === 'own'
-                    ? `Your day timeline (${formatHourLabel(timelineStart)} – ${formatHourLabel(timelineEnd)} IST)`
-                    : `${otherRoleLabel} shared items · ${isBoss ? 'you can edit or delete non-private items' : 'read-only'}`}
+                  {view === 'all'
+                    ? `All team & personal timeline (${formatHourLabel(timelineStart)} – ${formatHourLabel(timelineEnd)} IST)`
+                    : view === 'own'
+                      ? `Your day timeline (${formatHourLabel(timelineStart)} – ${formatHourLabel(timelineEnd)} IST)`
+                      : isBoss
+                        ? 'All Employee items (including personal) · you can view, edit, or delete'
+                        : `${otherRoleLabel} shared items · read-only`}
                 </p>
               </div>
               <div className="flex flex-wrap gap-2">
-                {isBoss && view === 'other' && bhUsers.length > 0 ? (
+                {isBoss && (view === 'other' || view === 'all') && bhUsers.length > 0 ? (
                   <select
-                    aria-label="Filter shared calendar by Employee"
+                    aria-label="Filter calendar by person"
                     value={sharedUserFilter}
                     onChange={(event) => setSharedUserFilter(event.target.value)}
                     className="rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200"
                   >
-                    <option value="">All Employees</option>
+                    <option value="">{view === 'all' ? 'All people' : 'All Employees'}</option>
+                    {view === 'all' && currentUserId ? (
+                      <option value={currentUserId}>{user?.name || 'Admin'} (Admin)</option>
+                    ) : null}
                     {bhUsers.map((item) => (
                       <option key={item.id} value={item.id}>
                         {item.name}
@@ -598,7 +651,9 @@ const SchedulePage = () => {
                   {filteredEvents.map((event) => {
                     const isSelected = selectedEventId === event._id;
                     const ownerId = userIdOf(event.userId);
-                    const invitedByOther = ownerId && ownerId !== currentUserId && view === 'own';
+                    const isOtherOwner = ownerId && ownerId !== currentUserId;
+                    const isParticipant = (event.participants || []).some((p) => userIdOf(p) === currentUserId);
+                    const invitedByOther = isOtherOwner && isParticipant;
                     const participantNames = (event.participants || []).map((p) => p.name).filter(Boolean);
                     const myReminder = event.myReminder || null;
 
@@ -640,9 +695,12 @@ const SchedulePage = () => {
                             {event.location ? ` · ${event.location}` : ''}
                           </p>
 
-                          {(view === 'other' || invitedByOther) && event.userId?.name ? (
+                          {(view === 'other' || view === 'all' || invitedByOther) && event.userId?.name && isOtherOwner ? (
                             <p className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                              Created by <span className="font-medium text-slate-700 dark:text-slate-200">{event.userId.name}</span>
+                              Created by{' '}
+                              <span className="font-medium text-slate-700 dark:text-slate-200">
+                                {event.userId.name}
+                              </span>
                             </p>
                           ) : null}
 
@@ -779,7 +837,7 @@ const SchedulePage = () => {
         event={editing}
         defaultDate={date}
         prefill={prefill}
-        existingEvents={view === 'own' ? events : []}
+        existingEvents={myOverlapEvents}
         canTogglePrivate={canTogglePrivateForForm}
         onClose={closeModal}
         onSaved={async (savedDateKey) => {

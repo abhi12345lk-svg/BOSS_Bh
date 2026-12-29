@@ -203,7 +203,8 @@ const ScheduleEventForm = ({
       endAt: endIso,
       location: form.location,
       ...(isOwner ? { participants: form.participants } : {}),
-      ...(canTogglePrivate && !form.participants.length ? { isPrivate: form.isPrivate } : {}),
+      ...(isBoss && canTogglePrivate && !form.participants.length ? { isPrivate: form.isPrivate } : {}),
+      ...(!isBoss && isOwner ? { isPrivate: false } : {}),
       reminderPreset: form.reminderPreset,
       customRemindAt: form.reminderPreset === 'custom' ? istLocalToIso(form.customRemindAt) : null,
     };
@@ -314,7 +315,9 @@ const ScheduleEventForm = ({
         <fieldset className="rounded-lg border border-slate-200 p-3 dark:border-slate-700">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <legend className="text-xs font-medium text-slate-700 dark:text-slate-300">
-              {isBoss ? 'Include & notify Employees (optional)' : 'Include & notify Admin (optional)'}
+              {isBoss
+                ? 'Include & notify Employees (optional)'
+                : 'Tag Admin as participant (optional · Admin already sees your schedule)'}
             </legend>
             {isBoss && otherUsers.length > 1 ? (
               <div className="flex items-center gap-2 text-[11px]">
@@ -367,7 +370,7 @@ const ScheduleEventForm = ({
         </fieldset>
       ) : null}
 
-      {canTogglePrivate && !form.participants.length ? (
+      {isBoss && canTogglePrivate && !form.participants.length ? (
         <label className="flex cursor-pointer items-center gap-2 text-xs text-slate-700 dark:text-slate-300">
           <input
             type="checkbox"
@@ -375,11 +378,15 @@ const ScheduleEventForm = ({
             onChange={updateField('isPrivate')}
             className="h-3.5 w-3.5 rounded border-slate-300 text-blue-600"
           />
-          Private (hidden from shared calendar view)
+          Private (hidden from Employees&apos; shared calendar view)
         </label>
+      ) : !isBoss && isOwner ? (
+        <p className="rounded-lg border border-blue-100 bg-blue-50/70 px-3 py-2 text-[11px] text-blue-800 dark:border-blue-900/50 dark:bg-blue-950/35 dark:text-blue-200">
+          Visible to you and Admin automatically (including personal items). Other Employees cannot see your schedule.
+        </p>
       ) : !canTogglePrivate ? (
         <p className="text-[11px] text-slate-500 dark:text-slate-400">
-          Editing shared item owned by {event?.userId?.name || 'Employee'}. Visibility and invites can only be changed by its owner.
+          Editing item owned by {event?.userId?.name || 'Employee'}. Invites can only be changed by its owner.
         </p>
       ) : null}
 

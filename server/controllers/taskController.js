@@ -587,6 +587,12 @@ const updateTask = async (req, res) => {
         message: `${req.user.name} updated deadline or priority on "${task.title}"`,
         type: 'TASK_UPDATED',
       });
+    } else if (!isBoss) {
+      await notifyBossUsers({
+        title: 'Employee updated task',
+        message: `${req.user.name} updated: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
     }
 
     await logActivity({
@@ -745,6 +751,12 @@ const updateTaskStatus = async (req, res) => {
           title: 'Task submitted for approval',
           message: `${req.user.name} completed: ${task.title}`,
           type: 'TASK_REVIEW',
+        });
+      } else if (!isBoss) {
+        await notifyBossUsers({
+          title: 'Employee completed task',
+          message: `${req.user.name} completed: ${task.title}`,
+          type: 'TASK_UPDATED',
         });
       }
     } else if (nextStatus === 'REVIEWED') {

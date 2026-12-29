@@ -26,15 +26,26 @@ const serializeEvent = (event) => {
   return { ...plain, id: plain._id };
 };
 
+const getBossUsers = async () => User.find({ role: 'BOSS', isActive: true }).select('_id name');
+
 const getOtherUsers = async (currentUser) =>
   User.find({
     role: currentUser.role === 'BOSS' ? 'BUSINESS_HEAD' : 'BOSS',
     isActive: true,
   }).select('_id name');
 
+const normalizeView = (req, rawView) => {
+  const lowered = String(rawView || '').toLowerCase();
+  if (req.user.role === 'BOSS') {
+    if (lowered === 'own' || lowered === 'other' || lowered === 'all') return lowered;
+    return 'all';
+  }
+  return lowered === 'other' ? 'other' : 'own';
+};
+
 const canManageEvent = (user, event) => {
   if (idsEqual(event.userId, user._id)) return true;
-  return user.role === 'BOSS' && event.isPrivate === false;
+  return user.role === 'BOSS';
 };
 
 const taskAppearsOnDay = (task, dayStart, dayEnd, dateKey, todayKey, now) => {
@@ -54,6 +65,15 @@ const buildTaskFilter = async (req, view, userFilterId = '') => {
     status: { $in: ACTIVE_STATUSES },
   };
 
+  if (view === 'all' && req.user.role === 'BOSS') {
+    if (userFilterId) {
+      const target = await User.findOne({ _id: userFilterId, isActive: true }).select('_id');
+      if (!target) return { empty: true };
+      filter.assignedTo = target._id;
+    }
+    return { filter };
+  }
+
   if (view === 'other') {
     // Employees only see Admin's non-private shared calendar events, never Admin's personal tasks.
     if (req.user.role !== 'BOSS') {
@@ -70,7 +90,7 @@ const buildTaskFilter = async (req, view, userFilterId = '') => {
     } else {
       filter.assignedTo = { $in: otherUsers.map((u) => u._id) };
     }
-  } else if (req.user.role !== 'BOSS') {
+  } else {
     filter.assignedTo = req.user._id;
   }
 
@@ -146,6 +166,15 @@ const createEventReminder = async ({ event, reminderPreset, customRemindAt }) =>
 const buildViewFilter = async (req, view, userFilterId = '') => {
   const filter = {};
 
+  if (view === 'all' && req.user.role === 'BOSS') {
+    if (userFilterId) {
+      const target = await User.findOne({ _id: userFilterId, isActive: true }).select('_id');
+      if (!target) return { empty: true };
+      filter.$or = [{ userId: target._id }, { participants: target._id }];
+    }
+    return { filter };
+  }
+
   if (view === 'other') {
     const otherUsers = await getOtherUsers(req.user);
     if (!otherUsers.length) {
@@ -158,7 +187,11 @@ const buildViewFilter = async (req, view, userFilterId = '') => {
     } else {
       filter.userId = { $in: otherUsers.map((user) => user._id) };
     }
-    filter.isPrivate = false;
+    // Admin oversees ALL Employee schedules (including personal/legacy private items).
+    // Employees only see Admin's non-private shared items.
+    if (req.user.role !== 'BOSS') {
+      filter.isPrivate = false;
+    }
   } else {
     filter.$or = [{ userId: req.user._id }, { participants: req.user._id }];
   }
@@ -168,7 +201,7 @@ const buildViewFilter = async (req, view, userFilterId = '') => {
 
 const listSchedule = async (req, res) => {
   try {
-    const view = String(req.query.view || 'own').toLowerCase();
+    const view = normalizeView(req, req.query.view);
     const monthKey = String(req.query.month || '');
     const userFilterId = String(req.query.userId || '');
 
@@ -186,7 +219,7 @@ const listSchedule = async (req, res) => {
           .limit(100)
       );
       return res.json({
-        view: view === 'other' ? 'other' : 'own',
+        view,
         events: await attachMyReminders(events, req.user._id),
       });
     }
@@ -256,7 +289,7 @@ const listSchedule = async (req, res) => {
 
       return res.json({
         month: monthKey,
-        view: view === 'other' ? 'other' : 'own',
+        view,
         busyDates,
         busyTaskDates: [...busyTaskSet].sort(),
         events: [],
@@ -300,7 +333,7 @@ const listSchedule = async (req, res) => {
 
     return res.json({
       date: dateKey,
-      view: view === 'other' ? 'other' : 'own',
+      view,
       events: await attachMyReminders(events, req.user._id),
       tasks: dayTasks,
       tasksVisible: !(view === 'other' && req.user.role !== 'BOSS'),
@@ -366,6 +399,9 @@ const createScheduleEvent = async (req, res) => {
 
     const resolvedParticipants = await resolveParticipants(req, participants);
 
+    const eventIsPrivate =
+      req.user.role === 'BOSS' && !resolvedParticipants.length ? Boolean(isPrivate) : false;
+
     const event = await ScheduleEvent.create({
       userId: req.user._id,
       title: String(title).trim(),
@@ -374,22 +410,40 @@ const createScheduleEvent = async (req, res) => {
       startAt: start,
       endAt: end,
       location: location || '',
-      isPrivate: resolvedParticipants.length ? false : Boolean(isPrivate),
+      isPrivate: eventIsPrivate,
       participants: resolvedParticipants,
     });
 
     await createEventReminder({ event, reminderPreset, customRemindAt });
 
-    await Promise.all(
-      resolvedParticipants.map((participantId) =>
-        createNotification({
-          userId: participantId,
-          title: `Schedule invite: ${event.title}`,
-          message: `${req.user.name} scheduled "${event.title}" on ${start.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' })} IST`,
-          type: 'SCHEDULE_UPDATED',
-        })
-      )
+    const invitedIds = new Set(resolvedParticipants.map((id) => String(id)));
+    const istTimeLabel = start.toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' });
+    const notifications = resolvedParticipants.map((participantId) =>
+      createNotification({
+        userId: participantId,
+        title: `Schedule invite: ${event.title}`,
+        message: `${req.user.name} scheduled "${event.title}" on ${istTimeLabel} IST`,
+        type: 'SCHEDULE_UPDATED',
+      })
     );
+
+    if (req.user.role !== 'BOSS') {
+      const bosses = await getBossUsers();
+      bosses.forEach((boss) => {
+        if (!invitedIds.has(String(boss._id))) {
+          notifications.push(
+            createNotification({
+              userId: boss._id,
+              title: 'Employee added schedule',
+              message: `${req.user.name} scheduled "${event.title}" on ${istTimeLabel} IST`,
+              type: 'SCHEDULE_UPDATED',
+            })
+          );
+        }
+      });
+    }
+
+    await Promise.all(notifications);
 
     await logActivity({
       userId: req.user._id,
@@ -459,7 +513,9 @@ const updateScheduleEvent = async (req, res) => {
       }
     }
     if (isPrivate !== undefined && idsEqual(event.userId, req.user._id) && !(event.participants || []).length) {
-      event.isPrivate = Boolean(isPrivate);
+      event.isPrivate = req.user.role === 'BOSS' ? Boolean(isPrivate) : false;
+    } else if (req.user.role !== 'BOSS') {
+      event.isPrivate = false;
     }
 
     if (!event.startAt || !event.endAt || event.endAt <= event.startAt) {
@@ -568,7 +624,8 @@ const updateScheduleEvent = async (req, res) => {
     currentParticipants.forEach((pid) => {
       if (pid !== String(req.user._id)) notifyTargets.add(pid);
     });
-    await Promise.all([
+    const removedSet = new Set(removedParticipants);
+    const updateNotifications = [
       ...[...notifyTargets].map((uid) =>
         createNotification({
           userId: uid,
@@ -585,7 +642,26 @@ const updateScheduleEvent = async (req, res) => {
           type: 'SCHEDULE_UPDATED',
         })
       ),
-    ]);
+    ];
+
+    if (req.user.role !== 'BOSS') {
+      const bosses = await getBossUsers();
+      bosses.forEach((boss) => {
+        const bid = String(boss._id);
+        if (!notifyTargets.has(bid) && !removedSet.has(bid)) {
+          updateNotifications.push(
+            createNotification({
+              userId: boss._id,
+              title: 'Employee updated schedule',
+              message: `${req.user.name} updated "${event.title}"`,
+              type: 'SCHEDULE_UPDATED',
+            })
+          );
+        }
+      });
+    }
+
+    await Promise.all(updateNotifications);
 
     const populated = await populateEvent(ScheduleEvent.findById(event._id));
     const [enriched] = await attachMyReminders([populated], req.user._id);
@@ -628,16 +704,32 @@ const deleteScheduleEvent = async (req, res) => {
     eventParticipants.forEach((pid) => {
       if (String(pid) !== String(req.user._id)) notifyTargets.add(String(pid));
     });
-    await Promise.all(
-      [...notifyTargets].map((uid) =>
-        createNotification({
-          userId: uid,
-          title: 'Schedule item removed',
-          message: `${req.user.name} removed "${eventTitle}"`,
-          type: 'SCHEDULE_UPDATED',
-        })
-      )
+    const deleteNotifications = [...notifyTargets].map((uid) =>
+      createNotification({
+        userId: uid,
+        title: 'Schedule item removed',
+        message: `${req.user.name} removed "${eventTitle}"`,
+        type: 'SCHEDULE_UPDATED',
+      })
     );
+
+    if (req.user.role !== 'BOSS') {
+      const bosses = await getBossUsers();
+      bosses.forEach((boss) => {
+        if (!notifyTargets.has(String(boss._id))) {
+          deleteNotifications.push(
+            createNotification({
+              userId: boss._id,
+              title: 'Employee removed schedule',
+              message: `${req.user.name} removed "${eventTitle}"`,
+              type: 'SCHEDULE_UPDATED',
+            })
+          );
+        }
+      });
+    }
+
+    await Promise.all(deleteNotifications);
 
     return res.json({ message: 'Schedule item deleted' });
   } catch (error) {
