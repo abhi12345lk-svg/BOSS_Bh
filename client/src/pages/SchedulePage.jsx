@@ -120,6 +120,7 @@ const SchedulePage = () => {
   const todayKey = toISTDateKey();
   const paramDate = searchParams.get('date');
   const paramView = searchParams.get('view');
+  const paramUserId = searchParams.get('userId') || '';
   const paramTaskId = searchParams.get('taskId');
 
   const defaultView = isBoss ? 'all' : 'own';
@@ -138,7 +139,7 @@ const SchedulePage = () => {
   const [monthKey, setMonthKey] = useState(monthKeyFromDateKey(initialDate));
   const [view, setView] = useState(initialView);
   const [typeFilter, setTypeFilter] = useState('ALL');
-  const [sharedUserFilter, setSharedUserFilter] = useState('');
+  const [sharedUserFilter, setSharedUserFilter] = useState(isBoss ? paramUserId : '');
   const [bhUsers, setBhUsers] = useState([]);
   const [events, setEvents] = useState([]);
   const [dayTasks, setDayTasks] = useState([]);
@@ -159,10 +160,13 @@ const SchedulePage = () => {
   const otherRoleLabel = isBoss ? 'Employee' : 'Admin';
   const showTasksSection = isBoss || view === 'own' ? tasksVisible : false;
 
-  const syncUrl = (nextDate, nextView) => {
+  const syncUrl = (nextDate, nextView, nextUserId = '') => {
     const params = {};
     if (nextDate && nextDate !== todayKey) params.date = nextDate;
     if (nextView && nextView !== defaultView) params.view = nextView;
+    if (isBoss && (nextView === 'other' || nextView === 'all') && nextUserId) {
+      params.userId = nextUserId;
+    }
     setSearchParams(params, { replace: true });
   };
 
@@ -191,7 +195,10 @@ const SchedulePage = () => {
       setView(nextView);
       setSelectedEventId(null);
     }
-  }, [paramDate, paramView, isBoss]);
+    if (isBoss && paramUserId !== sharedUserFilter) {
+      setSharedUserFilter(paramUserId);
+    }
+  }, [paramDate, paramView, paramUserId, isBoss]);
 
   useEffect(() => {
     if (!paramTaskId) return;

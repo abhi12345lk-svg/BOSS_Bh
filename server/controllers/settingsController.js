@@ -143,10 +143,10 @@ const listManagedUsers = async (req, res) => {
       .sort({ isActive: -1, createdAt: 1 });
 
     const userIds = users.map((user) => user._id);
-    const todayKey = getIstDateKey();
+    const { key: todayKey, start: todayStart, end: todayEnd } = require('../utils/dateRange').getIstDayBounds();
     const now = new Date();
 
-    const [taskStats, todayReports] = userIds.length
+    const [taskStats, todayReports, remindedNotifs, eventCounts] = userIds.length
       ? await Promise.all([
           Task.aggregate([
             {
@@ -164,6 +164,9 @@ const listManagedUsers = async (req, res) => {
                 },
                 awaitingApprovalTasks: {
                   $sum: { $cond: [{ $eq: ['$status', 'COMPLETED'] }, 1, 0] },
+                },
+                completedTasks: {
+                  $sum: { $cond: [{ $eq: ['$status', 'REVIEWED'] }, 1, 0] },
                 },
                 overdueTasks: {
                   $sum: {
@@ -184,16 +187,41 @@ const listManagedUsers = async (req, res) => {
             },
           ]),
           DailyReport.find({ userId: { $in: userIds }, reportDate: todayKey }).select('userId'),
+          Notification.find({
+            userId: { $in: userIds },
+            type: 'DAILY_REPORT_REMINDER',
+            createdAt: { $gte: todayStart, $lte: todayEnd },
+          }).select('userId'),
+          ScheduleEvent.find({
+            endAt: { $gte: now },
+            $or: [{ userId: { $in: userIds } }, { participants: { $in: userIds } }],
+          }).select('userId participants'),
         ])
-      : [[], []];
+      : [[], [], [], []];
 
     const statsMap = new Map(taskStats.map((row) => [String(row._id), row]));
     const submittedSet = new Set(todayReports.map((row) => String(row.userId)));
+    const remindedSet = new Set(remindedNotifs.map((row) => String(row.userId)));
+    const employeeIdSet = new Set(userIds.map((id) => String(id)));
+    const upcomingEventsMap = new Map();
+    eventCounts.forEach((ev) => {
+      const seenForEvent = new Set();
+      const ownerKey = String(ev.userId);
+      if (employeeIdSet.has(ownerKey)) seenForEvent.add(ownerKey);
+      (ev.participants || []).forEach((pid) => {
+        const pKey = String(pid);
+        if (employeeIdSet.has(pKey)) seenForEvent.add(pKey);
+      });
+      seenForEvent.forEach((uid) => {
+        upcomingEventsMap.set(uid, (upcomingEventsMap.get(uid) || 0) + 1);
+      });
+    });
 
     return res.json({
       todayKey,
       users: users.map((user) => {
         const stats = statsMap.get(String(user._id)) || {};
+        const submitted = submittedSet.has(String(user._id));
         return {
           id: user._id,
           name: user.name,
@@ -204,7 +232,10 @@ const listManagedUsers = async (req, res) => {
           activeTasks: stats.activeTasks || 0,
           overdueTasks: stats.overdueTasks || 0,
           awaitingApprovalTasks: stats.awaitingApprovalTasks || 0,
-          todaySummarySubmitted: submittedSet.has(String(user._id)),
+          completedTasks: stats.completedTasks || 0,
+          upcomingEventsCount: upcomingEventsMap.get(String(user._id)) || 0,
+          todaySummarySubmitted: submitted,
+          remindedToday: !submitted && remindedSet.has(String(user._id)),
         };
       }),
     });
