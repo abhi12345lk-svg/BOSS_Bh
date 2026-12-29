@@ -11,10 +11,12 @@ const scheduleRoutes = require('./routes/scheduleRoutes');
 const reminderRoutes = require('./routes/reminderRoutes');
 const notificationRoutes = require('./routes/notificationRoutes');
 const settingsRoutes = require('./routes/settingsRoutes');
+const syncRoutes = require('./routes/syncRoutes');
 const authMiddleware = require('./middleware/authMiddleware');
 const User = require('./models/User');
 const { serveUploadedFile } = require('./utils/fileStore');
 const { runReminderJobs } = require('./jobs/reminderCron');
+const { publishSyncEvent } = require('./utils/syncHub');
 
 require('./models/User');
 require('./models/Task');
@@ -56,6 +58,18 @@ app.use(
 );
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Broadcast real-time SSE sync signal whenever any mutating API call succeeds.
+app.use('/api', (req, res, next) => {
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method) && !req.path.startsWith('/auth/')) {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        publishSyncEvent({ path: req.path, method: req.method });
+      }
+    });
+  }
+  next();
+});
 
 // On Vercel, reminder jobs run only via /api/internal/reminders cron — not per HTTP request.
 const runRemindersOnTraffic = !process.env.VERCEL;
@@ -118,6 +132,7 @@ app.use('/api/schedule', scheduleRoutes);
 app.use('/api/reminders', reminderRoutes);
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/settings', settingsRoutes);
+app.use('/api/sync', syncRoutes);
 
 app.use((req, res) => {
   res.status(404).json({ message: 'Route not found' });

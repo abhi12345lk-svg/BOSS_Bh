@@ -98,7 +98,7 @@ const SchedulePage = () => {
     setSearchParams(params, { replace: true });
   };
 
-  useEffect(() => {
+  const loadBhUsers = () => {
     if (!isBoss) return;
     api
       .get('/users')
@@ -106,6 +106,10 @@ const SchedulePage = () => {
         setBhUsers((data.users || []).filter((item) => item.role === 'BUSINESS_HEAD'));
       })
       .catch(() => {});
+  };
+
+  useEffect(() => {
+    loadBhUsers();
   }, [isBoss]);
 
   useEffect(() => {
@@ -195,6 +199,7 @@ const SchedulePage = () => {
 
   useLiveSync(() => {
     refreshAll({ silent: true });
+    loadBhUsers();
   });
 
   const canManage = (event) => {

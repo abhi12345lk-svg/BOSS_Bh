@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useState } from 'react';
 import api from '../api/axios';
-import { useLiveSync } from '../hooks/useLiveSync';
+import { notifyAuthChanged, useLiveSync } from '../hooks/useLiveSync';
 
 const AuthContext = createContext(null);
 
@@ -23,6 +23,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.setItem('workdesk_user', JSON.stringify(nextUser));
     setToken(nextToken);
     setUser(nextUser);
+    notifyAuthChanged();
   };
 
   const clearSession = () => {
@@ -30,6 +31,7 @@ export const AuthProvider = ({ children }) => {
     localStorage.removeItem('workdesk_user');
     setToken(null);
     setUser(null);
+    notifyAuthChanged();
   };
 
   useEffect(() => {
