@@ -26,8 +26,6 @@ const emptyForm = {
   priority: 'MEDIUM',
   startAt: '',
   dueAt: '',
-  reminderPreset: 'none',
-  customRemindAt: '',
 };
 
 const NewTaskModal = ({
@@ -78,8 +76,6 @@ const NewTaskModal = ({
             priority: editTask.priority || 'MEDIUM',
             startAt: isoToIstLocal(editTask.startAt),
             dueAt: isoToIstLocal(editTask.dueAt),
-            reminderPreset: 'none',
-            customRemindAt: '',
           });
           return;
         }
@@ -130,7 +126,6 @@ const NewTaskModal = ({
       ? Boolean(form.assignedTo && form.assignedTo !== selfId)
       : form.assignedToIds.some((id) => id !== selfId)
     : false;
-  const hasAnchorDate = Boolean(form.dueAt?.trim() || form.startAt?.trim());
   const minIstLocal = !isEditing && assigningToOtherEmployee ? isoToIstLocal(new Date()) : undefined;
   const defaultLogDate = (form.startAt || form.dueAt || '').slice(0, 10) || toISTDateKey();
   const descriptionLines = form.description
@@ -140,18 +135,7 @@ const NewTaskModal = ({
 
   const updateField = (field) => (event) => {
     const value = event.target.value;
-    setForm((current) => {
-      const next = { ...current, [field]: value };
-      const nextHasAnchor = Boolean(next.dueAt?.trim() || next.startAt?.trim());
-      if (
-        (field === 'startAt' || field === 'dueAt') &&
-        !nextHasAnchor &&
-        ['5m', '15m', '30m', '1h'].includes(next.reminderPreset)
-      ) {
-        next.reminderPreset = 'none';
-      }
-      return next;
-    });
+    setForm((current) => ({ ...current, [field]: value }));
   };
 
   const applyTodaySchedulePreset = () => {
@@ -307,21 +291,6 @@ const NewTaskModal = ({
         return;
       }
 
-      if (form.reminderPreset !== 'none') {
-        if (form.reminderPreset === 'custom') {
-          const customIso = istLocalToIso(form.customRemindAt);
-          if (!customIso || new Date(customIso) <= new Date()) {
-            toast.error('Custom reminder time must be in the future (IST)');
-            setSubmitting(false);
-            return;
-          }
-        } else if (!hasAnchorDate) {
-          toast.error('Set a start or due date/time to use a relative reminder');
-          setSubmitting(false);
-          return;
-        }
-      }
-
       await api.post('/tasks', {
         title: form.title,
         description: form.description,
@@ -331,9 +300,6 @@ const NewTaskModal = ({
         priority: form.priority,
         startAt: startIso,
         dueAt: dueIso,
-        reminderPreset: form.reminderPreset,
-        customRemindAt:
-          form.reminderPreset === 'custom' ? istLocalToIso(form.customRemindAt) : null,
       });
 
       toast.success(
@@ -723,56 +689,6 @@ const NewTaskModal = ({
                 </label>
               </div>
             </div>
-
-            {!isEditing ? (
-              <div className="grid gap-3 sm:grid-cols-2">
-                <label className="block">
-                  <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                    Reminder timing
-                  </span>
-                  <select
-                    value={form.reminderPreset}
-                    onChange={updateField('reminderPreset')}
-                    className="ins-field min-h-[2.4rem] py-1.5"
-                  >
-                    <option value="none">None</option>
-                    <option value="5m" disabled={!hasAnchorDate}>
-                      5 minutes before
-                    </option>
-                    <option value="15m" disabled={!hasAnchorDate}>
-                      15 minutes before
-                    </option>
-                    <option value="30m" disabled={!hasAnchorDate}>
-                      30 minutes before
-                    </option>
-                    <option value="1h" disabled={!hasAnchorDate}>
-                      1 hour before
-                    </option>
-                    <option value="custom">Custom</option>
-                  </select>
-                  {!hasAnchorDate ? (
-                    <span className="mt-1 block text-[11px] text-slate-400">
-                      Set start or due time to enable &ldquo;before&rdquo; reminders.
-                    </span>
-                  ) : null}
-                </label>
-                {form.reminderPreset === 'custom' ? (
-                  <label className="block">
-                    <span className="mb-1 block text-xs font-semibold text-slate-700 dark:text-slate-300">
-                      Custom reminder (IST)
-                    </span>
-                    <input
-                      type="datetime-local"
-                      min={isoToIstLocal(new Date())}
-                      value={form.customRemindAt}
-                      onChange={updateField('customRemindAt')}
-                      className="ins-field min-h-[2.4rem] py-1.5"
-                      required
-                    />
-                  </label>
-                ) : null}
-              </div>
-            ) : null}
           </div>
 
           {/* Pinned Footer */}
