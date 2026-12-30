@@ -10,12 +10,20 @@ import {
   Plus,
   RefreshCw,
   Trash2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
+import {
+  SOUND_EVENT,
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '../utils/notifySound';
 import { roleLabel, userIdOf } from '../utils/taskUi';
 
 const PRESET_MS = {
@@ -111,11 +119,48 @@ const RemindersPage = () => {
   const [saving, setSaving] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(isNotificationSoundEnabled);
 
   const currentUserId = userIdOf(user);
 
   const setTab = (nextTab) => {
     setSearchParams(nextTab === 'notifications' ? {} : { tab: nextTab }, { replace: true });
+  };
+
+  useEffect(() => {
+    const syncSound = (event) => {
+      if (typeof event?.detail === 'boolean') {
+        setSoundEnabled(event.detail);
+      } else {
+        setSoundEnabled(isNotificationSoundEnabled());
+      }
+    };
+    window.addEventListener(SOUND_EVENT, syncSound);
+    return () => window.removeEventListener(SOUND_EVENT, syncSound);
+  }, []);
+
+  const toggleSound = () => {
+    const next = setNotificationSoundEnabled(!soundEnabled);
+    setSoundEnabled(next);
+    if (next) {
+      playNotificationSound({ force: true });
+      toast.success('Notification sound on');
+    } else {
+      toast('Notification sound muted');
+    }
+  };
+
+  const handleTestSound = () => {
+    const played = playNotificationSound({ force: true });
+    if (played) {
+      toast.success(
+        soundEnabled
+          ? 'Chime played — new alerts will ring automatically'
+          : 'Test chime played (auto alerts are currently muted)'
+      );
+    } else {
+      toast.error('Audio output unavailable in this browser');
+    }
   };
 
   useEffect(() => {
@@ -590,6 +635,26 @@ const RemindersPage = () => {
             <>
               <button
                 type="button"
+                onClick={toggleSound}
+                title={soundEnabled ? 'Mute incoming notification sound' : 'Turn on notification sound'}
+                className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-medium transition ${
+                  soundEnabled
+                    ? 'border-blue-200 bg-blue-50 text-blue-700 hover:bg-blue-100/70 dark:border-blue-900/60 dark:bg-blue-950/50 dark:text-blue-300 dark:hover:bg-blue-950'
+                    : 'border-slate-200 bg-white text-slate-500 hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-400 dark:hover:bg-slate-800'
+                }`}
+              >
+                {soundEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
+                {soundEnabled ? 'Sound On' : 'Muted'}
+              </button>
+              <button
+                type="button"
+                onClick={handleTestSound}
+                className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2.5 py-2 text-xs font-medium text-slate-600 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-300 dark:hover:bg-slate-800"
+              >
+                Test sound
+              </button>
+              <button
+                type="button"
                 onClick={markAllRead}
                 disabled={unreadCount === 0}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
@@ -718,6 +783,9 @@ const RemindersPage = () => {
                           {target.kind === 'link' ? (
                             <Link
                               to={target.to}
+                              onClick={() => {
+                                if (!item.isRead) markRead(item._id);
+                              }}
                               className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
                             >
                               {target.label}
@@ -726,7 +794,10 @@ const RemindersPage = () => {
                           ) : (
                             <button
                               type="button"
-                              onClick={() => setTab(target.tab)}
+                              onClick={() => {
+                                if (!item.isRead) markRead(item._id);
+                                setTab(target.tab);
+                              }}
                               className="inline-flex items-center gap-0.5 font-medium text-blue-600 hover:underline dark:text-blue-400"
                             >
                               {target.label}

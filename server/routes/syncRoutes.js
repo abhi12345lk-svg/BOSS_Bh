@@ -7,6 +7,7 @@ const ScheduleEvent = require('../models/ScheduleEvent');
 const Reminder = require('../models/Reminder');
 const DailyReport = require('../models/DailyReport');
 const Notification = require('../models/Notification');
+const { dispatchDueRemindersForUser } = require('../jobs/reminderCron');
 const { syncEmitter, getSyncRevision } = require('../utils/syncHub');
 
 const router = express.Router();
@@ -24,6 +25,15 @@ router.get('/pulse', authMiddleware, async (req, res) => {
   try {
     const userId = req.user._id;
     const isBoss = req.user.role === 'BOSS';
+
+    const hasDueReminder = await Reminder.exists({
+      userId,
+      isSent: false,
+      remindAt: { $lte: new Date() },
+    });
+    if (hasDueReminder) {
+      await dispatchDueRemindersForUser(userId);
+    }
 
     const taskScope = isBoss
       ? {}

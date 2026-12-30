@@ -2,6 +2,7 @@ const Notification = require('../models/Notification');
 const User = require('../models/User');
 
 const TASK_NOTIFICATION_TYPES = new Set([
+  'TASK_CREATED',
   'TASK_ASSIGNED',
   'TASK_REVIEW',
   'TASK_APPROVED',
@@ -10,6 +11,7 @@ const TASK_NOTIFICATION_TYPES = new Set([
   'TASK_REVISION',
   'TASK_REQUEST',
   'TASK_CANCELLED',
+  'TASK_DELETED',
   'TASK_COMMENT',
   'TASK_ATTACHMENT',
   'TASK_UPDATED',

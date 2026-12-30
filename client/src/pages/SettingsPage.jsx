@@ -12,11 +12,18 @@ import {
   Sun,
   User as UserIcon,
   Users,
+  Volume2,
 } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDate } from '../utils/dateUtils';
+import {
+  SOUND_EVENT,
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+} from '../utils/notifySound';
 import { roleLabel, uploadsBaseUrl } from '../utils/taskUi';
 
 const readIsDark = () => {
@@ -64,6 +71,7 @@ const SettingsPage = () => {
   const [savingPassword, setSavingPassword] = useState(false);
   const [savingCompany, setSavingCompany] = useState(false);
   const [isDark, setIsDark] = useState(readIsDark);
+  const [soundEnabled, setSoundEnabled] = useState(isNotificationSoundEnabled);
 
   const applyUser = (nextUser, { syncForms = true } = {}) => {
     refreshUser(nextUser);
@@ -121,6 +129,18 @@ const SettingsPage = () => {
     };
     window.addEventListener('workdesk:theme', syncTheme);
     return () => window.removeEventListener('workdesk:theme', syncTheme);
+  }, []);
+
+  useEffect(() => {
+    const syncSound = (event) => {
+      if (typeof event?.detail === 'boolean') {
+        setSoundEnabled(event.detail);
+      } else {
+        setSoundEnabled(isNotificationSoundEnabled());
+      }
+    };
+    window.addEventListener(SOUND_EVENT, syncSound);
+    return () => window.removeEventListener(SOUND_EVENT, syncSound);
   }, []);
 
   useEffect(() => {
@@ -454,6 +474,43 @@ const SettingsPage = () => {
               </span>
             </label>
           ))}
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-100 bg-slate-50/60 p-3 dark:border-slate-800 dark:bg-slate-900/50">
+            <label className="flex cursor-pointer items-start gap-3">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
+                checked={soundEnabled}
+                onChange={(event) => {
+                  const next = setNotificationSoundEnabled(event.target.checked);
+                  setSoundEnabled(next);
+                  if (next) playNotificationSound({ force: true });
+                }}
+              />
+              <span>
+                <span className="block text-sm font-medium text-slate-900 dark:text-slate-100">
+                  Notification sound alert
+                </span>
+                <span className="block text-xs text-slate-500 dark:text-slate-400">
+                  Play an audio chime in this browser when new notifications arrive
+                </span>
+              </span>
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                const played = playNotificationSound({ force: true });
+                if (played) {
+                  toast.success('Test sound played');
+                } else {
+                  toast.error('Audio output unavailable in this browser');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-700 transition hover:bg-slate-50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-200 dark:hover:bg-slate-800"
+            >
+              <Volume2 size={14} />
+              Test sound
+            </button>
+          </div>
         </div>
         <div className="flex justify-end">
           <button

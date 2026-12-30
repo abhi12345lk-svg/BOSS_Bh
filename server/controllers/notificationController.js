@@ -14,8 +14,14 @@ const listNotifications = async (req, res) => {
 const unreadCount = async (req, res) => {
   try {
     await dispatchDueRemindersForUser(req.user._id);
-    const count = await Notification.countDocuments({ userId: req.user._id, isRead: false });
-    return res.json({ count });
+    const [count, latest] = await Promise.all([
+      Notification.countDocuments({ userId: req.user._id, isRead: false }),
+      Notification.findOne({ userId: req.user._id, isRead: false })
+        .sort({ createdAt: -1 })
+        .select('_id title message type createdAt')
+        .lean(),
+    ]);
+    return res.json({ count, latest: latest || null });
   } catch (error) {
     return res.status(500).json({ message: 'Unable to load unread count' });
   }

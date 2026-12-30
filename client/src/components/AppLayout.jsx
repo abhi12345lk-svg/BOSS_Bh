@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Bell,
@@ -17,13 +17,15 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import api from '../api/axios';
 import { useLiveSync } from '../hooks/useLiveSync';
 import BrandMark from './BrandMark';
 import MobileBottomNav from './MobileBottomNav';
 import { useAuth } from '../context/AuthContext';
 import { COMPANY } from '../config/company';
-import { panelLabel, roleLabel, uploadsBaseUrl } from '../utils/taskUi';
+import { initNotificationAudioUnlock, playNotificationSound } from '../utils/notifySound';
+import { panelLabel, roleLabel, uploadsBaseUrl, userIdOf } from '../utils/taskUi';
 
 const pageTitles = {
   '/dashboard': 'Dashboard',
@@ -131,32 +133,107 @@ const AppLayout = () => {
     navigate(term ? `/tasks?search=${encodeURIComponent(term)}` : '/tasks');
   };
 
-  useEffect(() => {
-    let cancelled = false;
+  const currentUserId = userIdOf(user);
+  const activeUserIdRef = useRef('');
+  const prevCountRef = useRef(null);
+  const prevLatestAtRef = useRef(0);
+  const alertedIdsRef = useRef(new Set());
 
-    const loadUnread = async () => {
+  useEffect(() => {
+    initNotificationAudioUnlock();
+  }, []);
+
+  useEffect(() => {
+    if (activeUserIdRef.current !== currentUserId) {
+      activeUserIdRef.current = currentUserId;
+      prevCountRef.current = null;
+      prevLatestAtRef.current = 0;
+      alertedIdsRef.current = new Set();
+    }
+  }, [currentUserId]);
+
+  const loadUnread = useCallback(
+    async ({ announce = false } = {}) => {
+      if (!currentUserId) return;
       try {
         const { data } = await api.get('/notifications/unread-count');
-        if (!cancelled) setUnreadCount(data.count || 0);
-      } catch {
-        if (!cancelled) setUnreadCount(0);
-      }
-    };
+        const nextCount = Number(data?.count || 0);
+        const latest = data?.latest || null;
+        const latestId = latest?._id ? String(latest._id) : '';
+        const latestAt = latest?.createdAt ? Date.parse(latest.createdAt) || 0 : 0;
+        const prevCount = prevCountRef.current;
 
-    loadUnread();
-    window.addEventListener('workdesk:notifications', loadUnread);
+        const isNewerTimestamp = latestAt > 0 && latestAt > prevLatestAtRef.current;
+        const hasNewUnread =
+          prevCount !== null &&
+          nextCount > 0 &&
+          (nextCount > prevCount ||
+            (latestId && !alertedIdsRef.current.has(latestId) && isNewerTimestamp));
+
+        if (latestId) {
+          alertedIdsRef.current.add(latestId);
+          if (alertedIdsRef.current.size > 40) {
+            const firstKey = alertedIdsRef.current.values().next().value;
+            alertedIdsRef.current.delete(firstKey);
+          }
+        }
+        if (latestAt > prevLatestAtRef.current) {
+          prevLatestAtRef.current = latestAt;
+        }
+        prevCountRef.current = nextCount;
+        setUnreadCount(nextCount);
+
+        if (announce && hasNewUnread) {
+          playNotificationSound();
+          if (latest?.title) {
+            toast.custom(
+              (t) => (
+                <button
+                  type="button"
+                  onClick={() => {
+                    toast.dismiss(t.id);
+                    navigate('/reminders?tab=notifications');
+                  }}
+                  className="flex max-w-sm items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-lg transition hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900"
+                >
+                  <span className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-blue-50 text-blue-600 dark:bg-blue-950/60 dark:text-blue-400">
+                    <Bell size={14} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-xs font-semibold text-slate-900 dark:text-slate-100">
+                      {latest.title}
+                    </span>
+                    {latest.message ? (
+                      <span className="mt-0.5 line-clamp-2 block text-[11px] text-slate-500 dark:text-slate-400">
+                        {latest.message}
+                      </span>
+                    ) : null}
+                  </span>
+                </button>
+              ),
+              { id: latestId ? `notif-${latestId}` : undefined, duration: 5000 }
+            );
+          }
+        }
+      } catch {
+        // ignore transient polling failure
+      }
+    },
+    [currentUserId, navigate]
+  );
+
+  useEffect(() => {
+    loadUnread({ announce: false });
+    const handleLocalUpdate = () => loadUnread({ announce: false });
+    window.addEventListener('workdesk:notifications', handleLocalUpdate);
     return () => {
-      cancelled = true;
-      window.removeEventListener('workdesk:notifications', loadUnread);
+      window.removeEventListener('workdesk:notifications', handleLocalUpdate);
     };
-  }, [location.pathname]);
+  }, [location.pathname, loadUnread]);
 
   useLiveSync(() => {
-    api
-      .get('/notifications/unread-count')
-      .then(({ data }) => setUnreadCount(data.count || 0))
-      .catch(() => {});
-  }, 25000);
+    loadUnread({ announce: true });
+  });
 
   useEffect(() => {
     document.body.classList.toggle('ins-scroll-lock', sidebarOpen);
