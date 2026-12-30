@@ -536,42 +536,44 @@ html.dark .ins-bottom-nav-item-active {
   color: #fff;
 }
 
-.ins-modal-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 50;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-  background: rgba(15, 23, 42, 0.55);
-  backdrop-filter: blur(2px);
-  padding: 0;
-}
-
-@media (min-width: 640px) {
+@layer components {
   .ins-modal-overlay {
-    align-items: center;
-    padding: 1.5rem;
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: flex;
+    align-items: flex-end;
+    justify-content: center;
+    background: rgba(15, 23, 42, 0.55);
+    backdrop-filter: blur(2px);
+    padding: 0;
   }
-}
 
-.ins-modal-panel {
-  width: 100%;
-  max-height: min(92dvh, 720px);
-  overflow-y: auto;
-  border: 1px solid var(--ins-border);
-  background: var(--ins-surface);
-  color: var(--ins-text);
-  padding: 1.25rem;
-  -webkit-overflow-scrolling: touch;
-  border-radius: 1rem 1rem 0 0;
-}
+  @media (min-width: 640px) {
+    .ins-modal-overlay {
+      align-items: center;
+      padding: 1.25rem;
+    }
+  }
 
-@media (min-width: 640px) {
   .ins-modal-panel {
-    max-width: 32rem;
-    border-radius: 1rem;
-    padding: 1.5rem;
+    width: 100%;
+    max-height: min(92dvh, 760px);
+    overflow-y: auto;
+    border: 1px solid var(--ins-border);
+    background: var(--ins-surface);
+    color: var(--ins-text);
+    padding: 1.25rem;
+    -webkit-overflow-scrolling: touch;
+    border-radius: 1rem 1rem 0 0;
+  }
+
+  @media (min-width: 640px) {
+    .ins-modal-panel {
+      max-width: 32rem;
+      border-radius: 1rem;
+      padding: 1.5rem;
+    }
   }
 }
 

@@ -19,7 +19,7 @@ import NewTaskModal from '../components/NewTaskModal';
 import StatusUpdateModal from '../components/StatusUpdateModal';
 import TaskActions from '../components/TaskActions';
 import { useAuth } from '../context/AuthContext';
-import { formatISTDateTime } from '../utils/dateUtils';
+import { formatISTDateTime, formatTimeHHMM } from '../utils/dateUtils';
 import { displayStatusClass, displayTaskStatus, priorityClass, userIdOf } from '../utils/taskUi';
 
 const adminTabs = [
@@ -565,18 +565,44 @@ const TasksPage = () => {
                               </span>
                             ) : null}
                           </div>
-                          <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
+                          <p className="mt-1 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
                             {task.description || 'No description'}
                           </p>
                           {(task.workLogs || []).length > 0 ? (
-                            <Link
-                              to={`/tasks/${task._id}`}
-                              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
-                            >
-                              <Clock size={10} />
-                              {task.workLogs.length} day task{task.workLogs.length === 1 ? '' : 's'} (
-                              {task.workLogs.filter((w) => w.status === 'DONE').length} done)
-                            </Link>
+                            <div className="mt-1.5 space-y-1">
+                              <Link
+                                to={`/tasks/${task._id}`}
+                                className="inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
+                              >
+                                <Clock size={10} />
+                                {task.workLogs.length} day task{task.workLogs.length === 1 ? '' : 's'} (
+                                {task.workLogs.filter((w) => w.status === 'DONE').length} done)
+                              </Link>
+                              <div className="space-y-0.5 pl-0.5">
+                                {task.workLogs.slice(0, 2).map((w) => {
+                                  const s = formatTimeHHMM(w.startTime);
+                                  const e = formatTimeHHMM(w.endTime);
+                                  const t = s && e ? `${s}–${e}` : s || e;
+                                  return (
+                                    <p
+                                      key={w._id || w.title}
+                                      className="truncate text-[10px] text-slate-500 dark:text-slate-400"
+                                    >
+                                      {t ? <span className="font-medium text-blue-600 dark:text-blue-400">{t} · </span> : null}
+                                      {w.title}
+                                    </p>
+                                  );
+                                })}
+                                {task.workLogs.length > 2 ? (
+                                  <Link
+                                    to={`/tasks/${task._id}`}
+                                    className="inline-block text-[10px] font-medium text-blue-600 hover:underline dark:text-blue-400"
+                                  >
+                                    +{task.workLogs.length - 2} more
+                                  </Link>
+                                ) : null}
+                              </div>
+                            </div>
                           ) : null}
                         </td>
 
@@ -762,7 +788,7 @@ const TasksPage = () => {
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
+                  <p className="mt-1.5 line-clamp-3 whitespace-pre-line text-xs text-slate-500 dark:text-slate-400">
                     {task.description || 'No description'}
                   </p>
                   {(task.workLogs || []).length > 0 ? (
