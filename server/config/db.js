@@ -1,3 +1,5 @@
+require('./loadEnv');
+
 const mongoose = require('mongoose');
 
 let cached = global.__workdeskMongoose;
@@ -21,6 +23,10 @@ const connectDB = async () => {
 
   if (!uri || uri === 'your_mongodb_atlas_uri') {
     throw new Error('MONGO_URI is missing. Set your MongoDB Atlas URI in server/.env or Vercel env vars');
+  }
+
+  if (!process.env.JWT_SECRET) {
+    throw new Error('JWT_SECRET is missing. Set it in server/.env or Vercel env vars');
   }
 
   if (cached.conn && mongoose.connection.readyState === 1) {

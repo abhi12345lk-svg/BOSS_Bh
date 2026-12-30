@@ -1,4 +1,4 @@
-require('dotenv').config();
+require('./config/loadEnv');
 
 const bcrypt = require('bcryptjs');
 const mongoose = require('mongoose');
@@ -24,22 +24,15 @@ const accounts = [
 const LEGACY_EMAILS = ['boss@workdesk.com', 'head@workdesk.com'];
 
 const upsertAccount = async (account) => {
-  const passwordHash = await bcrypt.hash(account.password, 10);
   const email = String(account.email).toLowerCase().trim();
   const existing = await User.findOne({ email });
 
   if (existing) {
-    existing.name = account.name;
-    existing.passwordHash = passwordHash;
-    existing.role = account.role;
-    existing.isActive = true;
-    existing.companyName = company.name;
-    existing.timezone = company.timezone;
-    await existing.save();
-    console.log(`Updated account: ${email}`);
+    console.log(`Skipped existing account: ${email}`);
     return;
   }
 
+  const passwordHash = await bcrypt.hash(account.password, 10);
   await User.create({
     name: account.name,
     email,
@@ -55,26 +48,20 @@ const upsertAccount = async (account) => {
 
 const seed = async () => {
   await connectDB();
+  console.log(`Seeding database: ${mongoose.connection.name}`);
 
   for (const account of accounts) {
     await upsertAccount(account);
   }
 
-  // Deactivate legacy duplicate seed accounts so dropdowns and oversight counts stay clean.
-  await User.updateMany(
-    { email: { $in: LEGACY_EMAILS } },
+  // Deactivate only the known legacy demo logins. Live employee accounts stay unchanged.
+  const legacy = await User.updateMany(
+    { email: { $in: LEGACY_EMAILS }, isActive: true },
     { $set: { isActive: false } }
   );
-
-  await User.updateMany(
-    {},
-    {
-      $set: {
-        companyName: company.name,
-        timezone: company.timezone,
-      },
-    }
-  );
+  if (legacy.modifiedCount) {
+    console.log(`Deactivated ${legacy.modifiedCount} legacy demo account(s)`);
+  }
 
   await mongoose.disconnect();
   console.log('Seed complete');

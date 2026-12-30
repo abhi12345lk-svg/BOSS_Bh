@@ -23,14 +23,23 @@ const isClientUp = async () => {
   return checks.some(Boolean);
 };
 
+const isApiUp = async () => {
+  const checks = await Promise.all([
+    isPortListening(5000, '127.0.0.1'),
+    isPortListening(5000, '::1'),
+  ]);
+  return checks.some(Boolean);
+};
+
 (async () => {
-  const [clientUp, apiUp] = await Promise.all([isClientUp(), isPortListening(5000, '127.0.0.1')]);
+  const [clientUp, apiUp] = await Promise.all([isClientUp(), isApiUp()]);
 
   if (clientUp && apiUp) {
-    console.log('\nDev servers are already running locally.');
-    console.log('  App: http://localhost:5173');
-    console.log('  API: http://localhost:5000/api/health\n');
-    process.exit(0);
+    console.error('\nDev servers are already running locally.');
+    console.error('  App: http://localhost:5173');
+    console.error('  API: http://localhost:5000/api/health');
+    console.error('Open those URLs, or stop the existing servers before starting another `npm run dev`.\n');
+    process.exit(1);
   }
 
   if (clientUp) {

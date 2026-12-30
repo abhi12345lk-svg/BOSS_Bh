@@ -1,6 +1,7 @@
-require('dotenv').config();
+require('./config/loadEnv');
 
 const express = require('express');
+const mongoose = require('mongoose');
 const cors = require('cors');
 const authRoutes = require('./routes/authRoutes');
 const dashboardRoutes = require('./routes/dashboardRoutes');
@@ -71,20 +72,21 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// On Vercel, reminder jobs run only via /api/internal/reminders cron — not per HTTP request.
-const runRemindersOnTraffic = !process.env.VERCEL;
-if (runRemindersOnTraffic) {
-  let lastReminderRun = 0;
-  app.use((req, res, next) => {
-    if (Date.now() - lastReminderRun > 60 * 1000) {
-      lastReminderRun = Date.now();
-      runReminderJobs().catch((error) => {
-        console.error('Reminder job failed:', error.message);
-      });
-    }
-    next();
-  });
-}
+// Local Node uses a 1-minute cron. Vercel Hobby cron can run only once a day,
+// so serverless traffic also drains due reminder jobs at most once a minute.
+let lastReminderRun = 0;
+app.use((req, res, next) => {
+  if (req.path === '/api/health') {
+    return next();
+  }
+  if (Date.now() - lastReminderRun > 60 * 1000) {
+    lastReminderRun = Date.now();
+    runReminderJobs().catch((error) => {
+      console.error('Reminder job failed:', error.message);
+    });
+  }
+  next();
+});
 
 app.get('/uploads/:filename', async (req, res) => {
   try {
@@ -106,7 +108,12 @@ app.get('/uploads/:filename', async (req, res) => {
 });
 
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', service: 'inext-boss-bh-api' });
+  const dbConnected = mongoose.connection.readyState === 1;
+  res.status(dbConnected ? 200 : 503).json({
+    status: dbConnected ? 'ok' : 'degraded',
+    service: 'inext-boss-bh-api',
+    db: dbConnected ? 'connected' : 'disconnected',
+  });
 });
 
 app.get('/api/internal/reminders', async (req, res) => {

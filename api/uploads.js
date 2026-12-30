@@ -1,3 +1,5 @@
+require('../server/config/loadEnv');
+
 const connectDB = require('../server/config/db');
 const authMiddleware = require('../server/middleware/authMiddleware');
 const User = require('../server/models/User');
