@@ -1,16 +1,26 @@
 import { useEffect, useState } from 'react';
 import toast from 'react-hot-toast';
-import { X } from 'lucide-react';
+import { Clock, Plus, Trash2, X } from 'lucide-react';
 import api from '../api/axios';
 import { emitSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
-import { isoToIstLocal, istLocalToIso } from '../utils/dateUtils';
+import { isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
 import { roleLabel, userIdOf } from '../utils/taskUi';
+
+const emptyWorkLog = (dateKey = '') => ({
+  title: '',
+  dateKey: dateKey || toISTDateKey(),
+  startTime: '',
+  endTime: '',
+  status: 'DONE',
+  remark: '',
+});
 
 const emptyForm = {
   title: '',
   description: '',
   remark: '',
+  workLogs: [],
   assignedTo: '',
   assignedToIds: [],
   priority: 'MEDIUM',
@@ -48,10 +58,21 @@ const NewTaskModal = ({
             setUsers(data.users || []);
           }
           const assigneeId = userIdOf(editTask.assignedTo) || selfId;
+          const mappedLogs = (editTask.workLogs || []).map((log) => ({
+            _id: log._id,
+            title: log.title || '',
+            dateKey: log.dateKey || toISTDateKey(editTask.startAt || editTask.dueAt || new Date()),
+            startTime: log.startTime || '',
+            endTime: log.endTime || '',
+            status: log.status || 'DONE',
+            remark: log.remark || '',
+            addedBy: log.addedBy,
+          }));
           setForm({
             title: editTask.title || '',
             description: editTask.description || '',
             remark: '',
+            workLogs: mappedLogs,
             assignedTo: assigneeId,
             assignedToIds: assigneeId ? [assigneeId] : [],
             priority: editTask.priority || 'MEDIUM',
@@ -101,7 +122,9 @@ const NewTaskModal = ({
       : form.assignedToIds.some((id) => id !== selfId)
     : false;
   const hasAnchorDate = Boolean(form.dueAt?.trim() || form.startAt?.trim());
-  const minIstLocal = !isEditing ? isoToIstLocal(new Date()) : undefined;
+  const minIstLocal = !isEditing && assigningToOtherEmployee ? isoToIstLocal(new Date()) : undefined;
+  const defaultLogDate =
+    (form.startAt || form.dueAt || '').slice(0, 10) || toISTDateKey();
 
   const updateField = (field) => (event) => {
     const value = event.target.value;
@@ -119,6 +142,54 @@ const NewTaskModal = ({
     });
   };
 
+  const addWorkLogRow = () => {
+    setForm((current) => ({
+      ...current,
+      workLogs: [...current.workLogs, emptyWorkLog(defaultLogDate)],
+    }));
+  };
+
+  const updateWorkLogRow = (index, field, value) => {
+    setForm((current) => ({
+      ...current,
+      workLogs: current.workLogs.map((row, idx) =>
+        idx === index ? { ...row, [field]: value } : row
+      ),
+    }));
+  };
+
+  const removeWorkLogRow = (index) => {
+    setForm((current) => ({
+      ...current,
+      workLogs: current.workLogs.filter((_, idx) => idx !== index),
+    }));
+  };
+
+  const validateWorkLogs = () => {
+    for (const row of form.workLogs) {
+      const title = String(row.title || '').trim();
+      const remark = String(row.remark || '').trim();
+      const hasTimes = Boolean(row.startTime || row.endTime);
+      if (!title && !remark && !hasTimes) continue;
+      if (!title) {
+        return 'Each day task entry needs a title (or remove the blank row)';
+      }
+      if (row.startTime && row.endTime && row.endTime <= row.startTime) {
+        return `End time must be after start time for "${title}"`;
+      }
+    }
+    return null;
+  };
+
+  const cleanedWorkLogsPayload = () =>
+    form.workLogs.filter(
+      (row) =>
+        String(row.title || '').trim() ||
+        String(row.remark || '').trim() ||
+        row.startTime ||
+        row.endTime
+    );
+
   const handleSubmit = async (event) => {
     event.preventDefault();
     setSubmitting(true);
@@ -133,11 +204,20 @@ const NewTaskModal = ({
         return;
       }
 
-      if (!isEditing && dueIso && new Date(dueIso) <= new Date()) {
-        toast.error('Due date & time must be in the future (IST)');
+      if (!isEditing && assigningToOtherEmployee && dueIso && new Date(dueIso) <= new Date()) {
+        toast.error('Due date & time must be in the future (IST) when assigning to Employees');
         setSubmitting(false);
         return;
       }
+
+      const workLogError = validateWorkLogs();
+      if (workLogError) {
+        toast.error(workLogError);
+        setSubmitting(false);
+        return;
+      }
+
+      const workLogsPayload = cleanedWorkLogsPayload();
 
       if (isEditing) {
         if (assigningToOtherEmployee && !dueIso) {
@@ -150,6 +230,7 @@ const NewTaskModal = ({
           title: form.title,
           description: form.description,
           remark: form.remark.trim(),
+          workLogs: workLogsPayload,
           priority: form.priority,
           startAt: startIso,
           dueAt: dueIso,
@@ -195,6 +276,7 @@ const NewTaskModal = ({
         title: form.title,
         description: form.description,
         remark: form.remark.trim(),
+        workLogs: workLogsPayload,
         assignedToIds: assignees,
         priority: form.priority,
         startAt: startIso,
@@ -226,7 +308,7 @@ const NewTaskModal = ({
   return (
     <div className="ins-modal-overlay bg-slate-900/45 backdrop-blur-[2px]" onClick={onClose}>
       <div
-        className="ins-modal-panel max-w-2xl bg-white dark:bg-slate-900"
+        className="ins-modal-panel max-h-[92dvh] max-w-2xl overflow-y-auto bg-white dark:bg-slate-900"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-start justify-between border-b border-slate-100 pb-3 dark:border-slate-800">
@@ -234,8 +316,8 @@ const NewTaskModal = ({
             <h2 className="text-base font-semibold text-slate-900 dark:text-slate-100">{modalTitle}</h2>
             <p className="mt-0.5 text-xs text-slate-500 dark:text-slate-400">
               {isBoss
-                ? 'Assign to Employees or create a personal task. All times are in IST.'
-                : 'Tasks you create appear immediately in your list and on the Admin dashboard (IST).'}
+                ? 'Assign to Employees or create a personal task. Log multiple timed day tasks if needed (IST).'
+                : 'Tasks & timed day breakdowns you add appear live for both you and Admin (IST).'}
             </p>
           </div>
           <button
@@ -258,7 +340,7 @@ const NewTaskModal = ({
                 value={form.title}
                 onChange={updateField('title')}
                 className="ins-field"
-                placeholder="Enter task title"
+                placeholder="e.g. Today's client work or task title"
                 required
               />
             </label>
@@ -287,8 +369,8 @@ const NewTaskModal = ({
               value={form.description}
               onChange={updateField('description')}
               rows={2}
-              className="ins-field min-h-[3.75rem] resize-y"
-              placeholder="Task details or deliverables"
+              className="ins-field min-h-[3.5rem] resize-y"
+              placeholder="Overall summary, deliverables, or context"
             />
           </label>
 
@@ -300,14 +382,118 @@ const NewTaskModal = ({
               value={form.remark}
               onChange={updateField('remark')}
               rows={2}
-              className="ins-field min-h-[3.25rem] resize-y"
+              className="ins-field min-h-[3rem] resize-y"
               placeholder={
                 isEditing
                   ? 'Add a new remark (saved to Remarks & comments history)'
-                  : 'Add an instruction, note, or remark (visible to Admin & Employee)'
+                  : 'Add an overall note, instruction, or remark'
               }
             />
           </label>
+
+          {/* Day tasks & timings breakdown */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 dark:border-slate-800 dark:bg-slate-800/40">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5">
+                <Clock size={14} className="text-blue-600 dark:text-blue-400" />
+                <span className="text-xs font-semibold text-slate-800 dark:text-slate-200">
+                  Day tasks &amp; timings
+                </span>
+                <span className="text-[11px] text-slate-400">
+                  ({form.workLogs.length} item{form.workLogs.length === 1 ? '' : 's'})
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={addWorkLogRow}
+                className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1 text-[11px] font-semibold text-blue-700 transition hover:bg-blue-100 dark:border-blue-800 dark:bg-blue-950/60 dark:text-blue-300"
+              >
+                <Plus size={12} />
+                Add day task
+              </button>
+            </div>
+            {form.workLogs.length === 0 ? (
+              <p className="mt-1.5 text-[11px] text-slate-500 dark:text-slate-400">
+                Optional: log multiple tasks done in one day with their exact IST timing and remarks.
+              </p>
+            ) : (
+              <div className="mt-2.5 space-y-2.5">
+                {form.workLogs.map((row, idx) => (
+                  <div
+                    key={row._id || `new-${idx}`}
+                    className="space-y-2 rounded-lg border border-slate-200 bg-white p-2.5 dark:border-slate-700 dark:bg-slate-900"
+                  >
+                    <div className="flex items-center gap-2">
+                      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-slate-100 text-[10px] font-semibold text-slate-600 dark:bg-slate-800 dark:text-slate-300">
+                        {idx + 1}
+                      </span>
+                      <input
+                        value={row.title}
+                        onChange={(e) => updateWorkLogRow(idx, 'title', e.target.value)}
+                        placeholder="What task was done? (e.g. Client call & proposal)"
+                        className="w-full rounded-lg border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-900 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => removeWorkLogRow(idx)}
+                        aria-label={`Remove item ${idx + 1}`}
+                        className="rounded-md p-1 text-slate-400 hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/50 dark:hover:text-rose-400"
+                      >
+                        <Trash2 size={13} />
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                      <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        Date (IST)
+                        <input
+                          type="date"
+                          value={row.dateKey}
+                          onChange={(e) => updateWorkLogRow(idx, 'dateKey', e.target.value)}
+                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        From (IST)
+                        <input
+                          type="time"
+                          value={row.startTime}
+                          onChange={(e) => updateWorkLogRow(idx, 'startTime', e.target.value)}
+                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        To (IST)
+                        <input
+                          type="time"
+                          value={row.endTime}
+                          onChange={(e) => updateWorkLogRow(idx, 'endTime', e.target.value)}
+                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        />
+                      </label>
+                      <label className="block text-[10px] font-medium text-slate-500 dark:text-slate-400">
+                        Status
+                        <select
+                          value={row.status}
+                          onChange={(e) => updateWorkLogRow(idx, 'status', e.target.value)}
+                          className="mt-0.5 w-full rounded-md border border-slate-200 bg-white px-2 py-1 text-xs text-slate-800 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100"
+                        >
+                          <option value="DONE">Done</option>
+                          <option value="IN_PROGRESS">In progress</option>
+                          <option value="PENDING">Pending</option>
+                        </select>
+                      </label>
+                    </div>
+                    <input
+                      value={row.remark}
+                      onChange={(e) => updateWorkLogRow(idx, 'remark', e.target.value)}
+                      placeholder="Remark for this task (optional)"
+                      className="w-full rounded-md border border-slate-200 bg-slate-50/60 px-2.5 py-1 text-xs text-slate-700 outline-none focus:border-blue-600 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-200"
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
 
           {isBoss && !isEditing ? (
             <fieldset className="block">
@@ -489,7 +675,7 @@ const NewTaskModal = ({
                   </span>
                   <input
                     type="datetime-local"
-                    min={minIstLocal}
+                    min={isoToIstLocal(new Date())}
                     value={form.customRemindAt}
                     onChange={updateField('customRemindAt')}
                     className="ins-field"

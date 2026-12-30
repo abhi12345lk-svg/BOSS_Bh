@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   BellPlus,
   CalendarPlus,
+  Clock,
   MessageSquarePlus,
   Pencil,
   Plus,
@@ -567,6 +568,16 @@ const TasksPage = () => {
                           <p className="mt-1 line-clamp-1 text-xs text-slate-500 dark:text-slate-400">
                             {task.description || 'No description'}
                           </p>
+                          {(task.workLogs || []).length > 0 ? (
+                            <Link
+                              to={`/tasks/${task._id}`}
+                              className="mt-1.5 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-1.5 py-0.5 text-[10px] font-medium text-blue-700 hover:bg-blue-100 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
+                            >
+                              <Clock size={10} />
+                              {task.workLogs.length} day task{task.workLogs.length === 1 ? '' : 's'} (
+                              {task.workLogs.filter((w) => w.status === 'DONE').length} done)
+                            </Link>
+                          ) : null}
                         </td>
 
                         <td className="px-4 py-3.5 align-top">
@@ -754,6 +765,16 @@ const TasksPage = () => {
                   <p className="mt-1.5 text-xs text-slate-500 dark:text-slate-400">
                     {task.description || 'No description'}
                   </p>
+                  {(task.workLogs || []).length > 0 ? (
+                    <Link
+                      to={`/tasks/${task._id}`}
+                      className="mt-2 inline-flex items-center gap-1 rounded-md border border-blue-200 bg-blue-50/70 px-2 py-0.5 text-[11px] font-medium text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300"
+                    >
+                      <Clock size={11} />
+                      {task.workLogs.length} day task{task.workLogs.length === 1 ? '' : 's'} (
+                      {task.workLogs.filter((w) => w.status === 'DONE').length} done)
+                    </Link>
+                  ) : null}
                   <div className="mt-3 grid grid-cols-2 gap-2 rounded-lg border border-slate-100 bg-slate-50/70 p-2.5 text-[11px] dark:border-slate-800 dark:bg-slate-900/50">
                     <div>
                       <span className="text-slate-400">Owner:</span>{' '}

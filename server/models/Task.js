@@ -1,5 +1,23 @@
 const mongoose = require('mongoose');
 
+const workLogSchema = new mongoose.Schema({
+  title: { type: String, required: true, trim: true },
+  dateKey: { type: String, default: '' },
+  startTime: { type: String, default: '' },
+  endTime: { type: String, default: '' },
+  status: {
+    type: String,
+    enum: ['PENDING', 'IN_PROGRESS', 'DONE'],
+    default: 'DONE',
+  },
+  remark: { type: String, default: '', trim: true },
+  addedBy: {
+    type: mongoose.Schema.Types.ObjectId,
+    ref: 'User',
+  },
+  createdAt: { type: Date, default: Date.now },
+});
+
 const attachmentSchema = new mongoose.Schema(
   {
     filename: { type: String, required: true },
@@ -81,6 +99,7 @@ const taskSchema = new mongoose.Schema(
       default: false,
     },
     attachments: [attachmentSchema],
+    workLogs: [workLogSchema],
     isArchived: {
       type: Boolean,
       default: false,

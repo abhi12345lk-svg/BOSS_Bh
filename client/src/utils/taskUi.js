@@ -50,23 +50,31 @@ export const displayStatusClass = (task) => {
   return statusClass(task?.status);
 };
 
-export const activityLabel = (action) =>
-  ({
-    TASK_CREATED: 'Task created',
-    TASK_UPDATED: 'Task updated',
-    TASK_STATUS_IN_PROGRESS: 'Marked in progress',
-    TASK_STATUS_COMPLETED: 'Marked completed',
-    TASK_STATUS_REVIEWED: 'Approved by Admin',
-    TASK_CANCELLED: 'Task cancelled',
-    TASK_ATTACHMENT_UPLOADED: 'Attachment uploaded',
-    TASK_COMMENT_ADDED: 'Remark added',
-    TASK_COMPLETION_NOTES_UPDATED: 'Completion notes updated',
-    TASK_STATUS_DELAYED: 'Marked delayed',
-    TASK_SENT_BACK: 'Sent back for more work',
-    TASK_REASSIGNED: 'Reassigned',
-    TASK_REVISED_DUE_APPROVED: 'Revised deadline approved',
-    TASK_REVISED_DUE_REJECTED: 'Revised deadline rejected',
-  }[action] || action);
+export const activityLabel = (action, actorRole) => {
+  if (action === 'TASK_STATUS_REVIEWED' && actorRole !== 'BOSS') {
+    return 'Completed (personal task)';
+  }
+  return (
+    {
+      TASK_CREATED: 'Task created',
+      TASK_UPDATED: 'Task updated',
+      TASK_STATUS_IN_PROGRESS: 'Marked in progress',
+      TASK_STATUS_COMPLETED: 'Marked completed',
+      TASK_STATUS_REVIEWED: 'Approved by Admin',
+      TASK_CANCELLED: 'Task cancelled',
+      TASK_ATTACHMENT_UPLOADED: 'Attachment uploaded',
+      TASK_COMMENT_ADDED: 'Remark added',
+      TASK_WORKLOG_ADDED: 'Day task entry added',
+      TASK_WORKLOG_UPDATED: 'Day task entry updated',
+      TASK_COMPLETION_NOTES_UPDATED: 'Completion notes updated',
+      TASK_STATUS_DELAYED: 'Marked delayed',
+      TASK_SENT_BACK: 'Sent back for more work',
+      TASK_REASSIGNED: 'Reassigned',
+      TASK_REVISED_DUE_APPROVED: 'Revised deadline approved',
+      TASK_REVISED_DUE_REJECTED: 'Revised deadline rejected',
+    }[action] || action
+  );
+};
 
 export const remarkTypeLabel = (type) =>
   ({

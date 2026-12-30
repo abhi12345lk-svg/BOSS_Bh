@@ -144,3 +144,11 @@ export const isoToIstLocal = (value) => {
   const lookup = Object.fromEntries(parts.map((part) => [part.type, part.value]));
   return `${lookup.year}-${lookup.month}-${lookup.day}T${lookup.hour}:${lookup.minute}`;
 };
+
+export const formatTimeHHMM = (value) => {
+  if (!value || !/^\d{2}:\d{2}$/.test(String(value))) return '';
+  const [h, m] = String(value).split(':').map(Number);
+  const period = h >= 12 ? 'pm' : 'am';
+  const h12 = h % 12 === 0 ? 12 : h % 12;
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${period}`;
+};

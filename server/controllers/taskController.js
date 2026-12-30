@@ -6,7 +6,7 @@ const ActivityLog = require('../models/ActivityLog');
 const { isValidObjectId } = require('../middleware/validateObjectId');
 const { logActivity } = require('../utils/activityLogger');
 const { createNotification } = require('../utils/notifyHelper');
-const { getIstDayBounds } = require('../utils/dateRange');
+const { getIstDateKey, getIstDayBounds, isIstDateKey } = require('../utils/dateRange');
 const {
   COMPLETED_STATUSES,
   ACTIVE_STATUSES,
@@ -19,8 +19,61 @@ const {
   isTaskActiveOnDate,
 } = require('../utils/taskHelpers');
 
+const WORKLOG_STATUSES = ['PENDING', 'IN_PROGRESS', 'DONE'];
+const TIME_HHMM_RE = /^\d{2}:\d{2}$/;
+
 const populateTask = (query) =>
-  query.populate('assignedBy', 'name email role').populate('assignedTo', 'name email role');
+  query
+    .populate('assignedBy', 'name email role')
+    .populate('assignedTo', 'name email role')
+    .populate('workLogs.addedBy', 'name role');
+
+const normalizeWorkLogs = (rawLogs, userId, fallbackDateKey = '') => {
+  if (!Array.isArray(rawLogs)) return { items: [] };
+  const defaultDate = isIstDateKey(fallbackDateKey) ? fallbackDateKey : getIstDateKey();
+  const items = [];
+
+  for (const row of rawLogs) {
+    const title = String(row?.title || '').trim();
+    const remark = String(row?.remark || '').trim();
+    const startTime = String(row?.startTime || '').trim();
+    const endTime = String(row?.endTime || '').trim();
+    const rawDate = String(row?.dateKey || '').trim();
+
+    if (!title && !remark && !startTime && !endTime) {
+      continue;
+    }
+    if (!title) {
+      return { error: 'Each day task entry needs a title' };
+    }
+    if (startTime && !TIME_HHMM_RE.test(startTime)) {
+      return { error: 'Start time must be HH:MM' };
+    }
+    if (endTime && !TIME_HHMM_RE.test(endTime)) {
+      return { error: 'End time must be HH:MM' };
+    }
+    if (startTime && endTime && endTime <= startTime) {
+      return { error: `End time must be after start time for "${title}"` };
+    }
+
+    const rawStatus = String(row?.status || 'DONE').toUpperCase();
+    const status = WORKLOG_STATUSES.includes(rawStatus) ? rawStatus : 'DONE';
+    const dateKey = isIstDateKey(rawDate) ? rawDate : defaultDate;
+
+    items.push({
+      ...(row?._id && isValidObjectId(row._id) ? { _id: row._id } : {}),
+      title,
+      dateKey,
+      startTime,
+      endTime,
+      status,
+      remark,
+      addedBy: row?.addedBy?._id || row?.addedBy || userId,
+    });
+  }
+
+  return { items };
+};
 
 const loadTask = (id) => populateTask(Task.findById(id));
 
@@ -175,7 +228,17 @@ const listTasks = async (req, res) => {
 
     if (search) {
       const pattern = new RegExp(escapeRegex(search), 'i');
-      filter.$and = [...(filter.$and || []), { $or: [{ title: pattern }, { description: pattern }] }];
+      filter.$and = [
+        ...(filter.$and || []),
+        {
+          $or: [
+            { title: pattern },
+            { description: pattern },
+            { 'workLogs.title': pattern },
+            { 'workLogs.remark': pattern },
+          ],
+        },
+      ];
     }
 
     const normalizedView = String(view || 'all').toLowerCase();
@@ -438,6 +501,7 @@ const createTask = async (req, res) => {
       title,
       description,
       remark,
+      workLogs,
       assignedTo,
       assignedToIds,
       priority,
@@ -487,6 +551,15 @@ const createTask = async (req, res) => {
       }
     }
 
+    const normalizedLogsResult = normalizeWorkLogs(
+      workLogs,
+      req.user._id,
+      parsedStartAt ? getIstDateKey(parsedStartAt) : parsedDueAt ? getIstDateKey(parsedDueAt) : ''
+    );
+    if (normalizedLogsResult.error) {
+      return res.status(400).json({ message: normalizedLogsResult.error });
+    }
+
     const created = [];
 
     for (const plan of planResult.plans) {
@@ -506,6 +579,7 @@ const createTask = async (req, res) => {
         requestStatus,
         startAt: parsedStartAt,
         dueAt: parsedDueAt,
+        workLogs: normalizedLogsResult.items,
         ...(cleanRemark
           ? req.user.role === 'BOSS'
             ? { adminFeedback: cleanRemark }
@@ -607,6 +681,7 @@ const updateTask = async (req, res) => {
       title,
       description,
       remark,
+      workLogs,
       assignedTo,
       priority,
       startAt,
@@ -678,6 +753,18 @@ const updateTask = async (req, res) => {
           });
         }
       }
+    }
+
+    if (workLogs !== undefined) {
+      const normalizedLogsResult = normalizeWorkLogs(
+        workLogs,
+        req.user._id,
+        task.startAt ? getIstDateKey(task.startAt) : task.dueAt ? getIstDateKey(task.dueAt) : ''
+      );
+      if (normalizedLogsResult.error) {
+        return res.status(400).json({ message: normalizedLogsResult.error });
+      }
+      task.workLogs = normalizedLogsResult.items;
     }
 
     const cleanRemark = String(remark || '').trim();
@@ -1232,6 +1319,151 @@ const updateCompletionNotes = async (req, res) => {
   }
 };
 
+const addWorkLog = async (req, res) => {
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found' });
+    }
+    if (!canViewTask(req.user, task)) {
+      return res.status(403).json({ message: 'You do not have permission to update this task' });
+    }
+    if (task.isArchived || task.status === 'CANCELLED') {
+      return res.status(400).json({ message: 'Cancelled tasks cannot receive day task entries' });
+    }
+
+    const normalized = normalizeWorkLogs([req.body], req.user._id, req.body?.dateKey);
+    if (normalized.error) {
+      return res.status(400).json({ message: normalized.error });
+    }
+    if (!normalized.items.length) {
+      return res.status(400).json({ message: 'Enter a task title for this day entry' });
+    }
+
+    const entry = normalized.items[0];
+    task.workLogs.push(entry);
+    await task.save();
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'TASK_WORKLOG_ADDED',
+      entityType: 'Task',
+      entityId: task._id,
+    });
+
+    if (req.user.role === 'BUSINESS_HEAD') {
+      await notifyBossUsers({
+        title: 'Employee added day task entry',
+        message: `${req.user.name} logged "${entry.title}" on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    } else if (!idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Admin added day task entry',
+        message: `${req.user.name} added "${entry.title}" on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    }
+
+    const detail = await loadTaskDetail(task._id);
+    return res.status(201).json(detail);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to add day task entry' });
+  }
+};
+
+const updateWorkLog = async (req, res) => {
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found' });
+    }
+    if (!canViewTask(req.user, task)) {
+      return res.status(403).json({ message: 'You do not have permission to update this task' });
+    }
+    if (task.isArchived || task.status === 'CANCELLED') {
+      return res.status(400).json({ message: 'Cancelled tasks cannot be updated' });
+    }
+
+    const entry = task.workLogs.id(req.params.logId);
+    if (!entry) {
+      return res.status(404).json({ message: 'Day task entry not found' });
+    }
+
+    const candidate = {
+      _id: entry._id,
+      title: req.body.title !== undefined ? req.body.title : entry.title,
+      dateKey: req.body.dateKey !== undefined ? req.body.dateKey : entry.dateKey,
+      startTime: req.body.startTime !== undefined ? req.body.startTime : entry.startTime,
+      endTime: req.body.endTime !== undefined ? req.body.endTime : entry.endTime,
+      status: req.body.status !== undefined ? req.body.status : entry.status,
+      remark: req.body.remark !== undefined ? req.body.remark : entry.remark,
+      addedBy: entry.addedBy,
+    };
+
+    const normalized = normalizeWorkLogs([candidate], req.user._id, candidate.dateKey);
+    if (normalized.error) {
+      return res.status(400).json({ message: normalized.error });
+    }
+    if (!normalized.items.length) {
+      return res.status(400).json({ message: 'Title is required' });
+    }
+
+    Object.assign(entry, normalized.items[0]);
+    await task.save();
+
+    await logActivity({
+      userId: req.user._id,
+      action: 'TASK_WORKLOG_UPDATED',
+      entityType: 'Task',
+      entityId: task._id,
+    });
+
+    const detail = await loadTaskDetail(task._id);
+    return res.json(detail);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to update day task entry' });
+  }
+};
+
+const deleteWorkLog = async (req, res) => {
+  try {
+    const task = await Task.findById(req.params.id);
+    if (!task) {
+      return res.status(404).json({ message: 'Task not found' });
+    }
+    if (task.isArchived || task.status === 'CANCELLED') {
+      return res.status(400).json({ message: 'Cancelled tasks cannot be updated' });
+    }
+
+    const entry = task.workLogs.id(req.params.logId);
+    if (!entry) {
+      return res.status(404).json({ message: 'Day task entry not found' });
+    }
+
+    const canDelete =
+      req.user.role === 'BOSS' ||
+      idsEqual(entry.addedBy, req.user._id) ||
+      idsEqual(task.assignedBy, req.user._id);
+
+    if (!canDelete) {
+      return res.status(403).json({ message: 'You can delete only your own day task entries' });
+    }
+
+    entry.deleteOne();
+    await task.save();
+
+    const detail = await loadTaskDetail(task._id);
+    return res.json(detail);
+  } catch (error) {
+    console.error(error);
+    return res.status(500).json({ message: 'Unable to delete day task entry' });
+  }
+};
+
 const deleteTask = async (req, res) => {
   try {
     if (req.user.role !== 'BOSS') {
@@ -1278,4 +1510,7 @@ module.exports = {
   addAttachments,
   addComment,
   updateCompletionNotes,
+  addWorkLog,
+  updateWorkLog,
+  deleteWorkLog,
 };
