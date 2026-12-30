@@ -3,7 +3,63 @@ const Task = require('../models/Task');
 const ScheduleEvent = require('../models/ScheduleEvent');
 const User = require('../models/User');
 const { dispatchDueRemindersForUser } = require('../jobs/reminderCron');
+const { createNotification } = require('../utils/notifyHelper');
 const { canViewTask, idsEqual, parseDate, resolveReminderAt } = require('../utils/taskHelpers');
+
+const formatIstReminderTime = (value) =>
+  new Intl.DateTimeFormat('en-IN', {
+    timeZone: 'Asia/Kolkata',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: true,
+  }).format(new Date(value));
+
+const notifyReminderActivity = async ({ actor, ownerId, reminder, action }) => {
+  const type = reminder.eventId ? 'MEETING_REMINDER' : 'REMINDER';
+  const whenLabel = reminder.remindAt ? `${formatIstReminderTime(reminder.remindAt)} IST` : '';
+
+  if (actor.role !== 'BOSS') {
+    const bosses = await User.find({ role: 'BOSS', isActive: true }).select('_id');
+    const actionLabel =
+      action === 'created' ? 'added' : action === 'updated' ? 'updated' : 'removed';
+    await Promise.all(
+      bosses.map((boss) =>
+        createNotification({
+          userId: boss._id,
+          title: `Employee ${actionLabel} reminder`,
+          message:
+            action === 'removed'
+              ? `${actor.name} removed reminder "${reminder.title}"`
+              : `${actor.name} ${actionLabel} reminder "${reminder.title}" (${whenLabel})`,
+          type,
+        })
+      )
+    );
+    return;
+  }
+
+  if (ownerId && !idsEqual(ownerId, actor._id)) {
+    const title =
+      action === 'created'
+        ? 'New reminder scheduled'
+        : action === 'updated'
+          ? 'Reminder updated'
+          : 'Reminder removed';
+    const message =
+      action === 'removed'
+        ? `${actor.name} removed reminder "${reminder.title}"`
+        : `${actor.name} ${action === 'created' ? 'scheduled' : 'updated'} reminder "${reminder.title}" (${whenLabel})`;
+    await createNotification({
+      userId: ownerId,
+      title,
+      message,
+      type,
+    });
+  }
+};
 
 const populateReminder = (query) =>
   query
@@ -132,6 +188,13 @@ const createReminder = async (req, res) => {
       isSent: false,
     });
 
+    await notifyReminderActivity({
+      actor: req.user,
+      ownerId,
+      reminder,
+      action: 'created',
+    });
+
     const populated = await populateReminder(Reminder.findById(reminder._id));
     return res.status(201).json({ reminder: serializeReminder(populated) });
   } catch (error) {
@@ -194,6 +257,14 @@ const updateReminder = async (req, res) => {
     }
 
     await reminder.save();
+
+    await notifyReminderActivity({
+      actor: req.user,
+      ownerId: reminder.userId,
+      reminder,
+      action: 'updated',
+    });
+
     const populated = await populateReminder(Reminder.findById(reminder._id));
     return res.json({ reminder: serializeReminder(populated) });
   } catch (error) {
@@ -212,7 +283,21 @@ const deleteReminder = async (req, res) => {
       return res.status(403).json({ message: 'You can manage only your own reminders' });
     }
 
+    const snapshot = {
+      title: reminder.title,
+      remindAt: reminder.remindAt,
+      eventId: reminder.eventId,
+      userId: reminder.userId,
+    };
     await reminder.deleteOne();
+
+    await notifyReminderActivity({
+      actor: req.user,
+      ownerId: snapshot.userId,
+      reminder: snapshot,
+      action: 'removed',
+    });
+
     return res.json({ message: 'Reminder deleted' });
   } catch (error) {
     console.error(error);

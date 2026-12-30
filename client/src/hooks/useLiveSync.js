@@ -25,6 +25,7 @@ let sseRetryTimer = null;
 let remoteDebounceTimer = null;
 let pulseInFlight = false;
 let globalListenersAttached = false;
+let hiddenTickCount = 0;
 
 const dispatchSyncListeners = ({ includeNotifications = false } = {}) => {
   window.dispatchEvent(new Event(SYNC_EVENT));
@@ -43,9 +44,15 @@ const scheduleRemoteSync = () => {
   }, 80);
 };
 
-const checkPulse = async ({ forceDispatchOnFirst = false } = {}) => {
+const checkPulse = async ({ forceDispatchOnFirst = false, allowHidden = false } = {}) => {
   const token = localStorage.getItem('workdesk_token');
-  if (!token || document.visibilityState !== 'visible' || pulseInFlight) return;
+  if (!token || pulseInFlight) return;
+  if (document.visibilityState !== 'visible' && !allowHidden) {
+    hiddenTickCount = (hiddenTickCount + 1) % 3;
+    if (hiddenTickCount !== 0) return;
+  } else {
+    hiddenTickCount = 0;
+  }
 
   pulseInFlight = true;
   try {
@@ -111,7 +118,7 @@ function openSse() {
   source.addEventListener('sync', () => {
     scheduleRemoteSync();
     // Refresh version baseline silently so next pulse stays aligned
-    checkPulse().catch(() => {});
+    checkPulse({ allowHidden: true }).catch(() => {});
   });
 
   source.onerror = () => {

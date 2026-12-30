@@ -15,6 +15,8 @@ import {
   Settings,
   Sun,
   Users,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -24,7 +26,16 @@ import BrandMark from './BrandMark';
 import MobileBottomNav from './MobileBottomNav';
 import { useAuth } from '../context/AuthContext';
 import { COMPANY } from '../config/company';
-import { initNotificationAudioUnlock, playNotificationSound } from '../utils/notifySound';
+import {
+  AUDIO_STATE_EVENT,
+  SOUND_EVENT,
+  initNotificationAudioUnlock,
+  isAudioUnlocked,
+  isNotificationSoundEnabled,
+  playNotificationSound,
+  setNotificationSoundEnabled,
+  unlockNotificationAudio,
+} from '../utils/notifySound';
 import { panelLabel, roleLabel, uploadsBaseUrl, userIdOf } from '../utils/taskUi';
 
 const pageTitles = {
@@ -82,6 +93,8 @@ const AppLayout = () => {
   const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [unreadCount, setUnreadCount] = useState(0);
   const [isDark, setIsDark] = useState(readStoredTheme);
+  const [soundEnabled, setSoundEnabled] = useState(isNotificationSoundEnabled);
+  const [audioUnlocked, setAudioUnlocked] = useState(isAudioUnlocked);
   const [quickSearch, setQuickSearch] = useState('');
 
   const pageTitle = useMemo(() => {
@@ -141,7 +154,42 @@ const AppLayout = () => {
 
   useEffect(() => {
     initNotificationAudioUnlock();
+    const syncSound = (event) => {
+      if (typeof event?.detail === 'boolean') setSoundEnabled(event.detail);
+      else setSoundEnabled(isNotificationSoundEnabled());
+    };
+    const syncAudioState = (event) => {
+      setAudioUnlocked(Boolean(event?.detail));
+    };
+    window.addEventListener(SOUND_EVENT, syncSound);
+    window.addEventListener(AUDIO_STATE_EVENT, syncAudioState);
+    return () => {
+      window.removeEventListener(SOUND_EVENT, syncSound);
+      window.removeEventListener(AUDIO_STATE_EVENT, syncAudioState);
+    };
   }, []);
+
+  const handleSoundButtonClick = async () => {
+    if (!soundEnabled) {
+      setNotificationSoundEnabled(true);
+      setSoundEnabled(true);
+      await unlockNotificationAudio();
+      playNotificationSound({ force: true });
+      toast.success('Notification sound on');
+      return;
+    }
+    if (!audioUnlocked) {
+      const ok = await unlockNotificationAudio();
+      if (ok) {
+        playNotificationSound({ force: true });
+        toast.success('Alert chime activated');
+      }
+      return;
+    }
+    setNotificationSoundEnabled(false);
+    setSoundEnabled(false);
+    toast('Notification sound muted');
+  };
 
   useEffect(() => {
     if (activeUserIdRef.current !== currentUserId) {
@@ -192,6 +240,7 @@ const AppLayout = () => {
                   type="button"
                   onClick={() => {
                     toast.dismiss(t.id);
+                    unlockNotificationAudio().catch(() => {});
                     navigate('/reminders?tab=notifications');
                   }}
                   className="flex max-w-sm items-start gap-2.5 rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-left shadow-lg transition hover:border-blue-300 dark:border-slate-700 dark:bg-slate-900"
@@ -208,10 +257,15 @@ const AppLayout = () => {
                         {latest.message}
                       </span>
                     ) : null}
+                    {soundEnabled && !audioUnlocked ? (
+                      <span className="mt-1 inline-block text-[10px] font-medium text-amber-600 dark:text-amber-400">
+                        Tap to enable alert chime
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               ),
-              { id: latestId ? `notif-${latestId}` : undefined, duration: 5000 }
+              { id: latestId ? `notif-${latestId}` : undefined, duration: 5500 }
             );
           }
         }
@@ -219,11 +273,11 @@ const AppLayout = () => {
         // ignore transient polling failure
       }
     },
-    [currentUserId, navigate]
+    [audioUnlocked, currentUserId, navigate, soundEnabled]
   );
 
   useEffect(() => {
-    loadUnread({ announce: false });
+    loadUnread({ announce: true });
     const handleLocalUpdate = () => loadUnread({ announce: false });
     window.addEventListener('workdesk:notifications', handleLocalUpdate);
     return () => {
@@ -521,6 +575,31 @@ const AppLayout = () => {
                 className="flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
               >
                 {isDark ? <Sun size={15} /> : <Moon size={15} />}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleSoundButtonClick}
+                aria-label={
+                  !soundEnabled
+                    ? 'Turn on notification sound'
+                    : !audioUnlocked
+                      ? 'Activate notification chime'
+                      : 'Mute notification sound'
+                }
+                title={
+                  !soundEnabled
+                    ? 'Notification sound muted — click to enable'
+                    : !audioUnlocked
+                      ? 'Click once to activate browser chime'
+                      : 'Notification sound on — click to mute'
+                }
+                className="relative flex h-9 w-9 items-center justify-center rounded-full border border-zinc-200 bg-white text-zinc-600 transition hover:bg-zinc-50 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+              >
+                {soundEnabled ? <Volume2 size={15} /> : <VolumeX size={15} className="text-zinc-400" />}
+                {soundEnabled && !audioUnlocked ? (
+                  <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-amber-500 ring-2 ring-white dark:ring-zinc-950" />
+                ) : null}
               </button>
 
               <button

@@ -19,10 +19,13 @@ import { emitSync, useLiveSync } from '../hooks/useLiveSync';
 import { useAuth } from '../context/AuthContext';
 import { formatISTDateTime, isoToIstLocal, istLocalToIso, toISTDateKey } from '../utils/dateUtils';
 import {
+  AUDIO_STATE_EVENT,
   SOUND_EVENT,
+  isAudioUnlocked,
   isNotificationSoundEnabled,
   playNotificationSound,
   setNotificationSoundEnabled,
+  unlockNotificationAudio,
 } from '../utils/notifySound';
 import { roleLabel, userIdOf } from '../utils/taskUi';
 
@@ -49,6 +52,7 @@ const notificationCategory = (type = '') => {
   if (type === 'REMINDER' || type === 'MEETING_REMINDER' || type === 'SCHEDULE_REMINDER') {
     return 'reminder';
   }
+  if (type === 'ACCOUNT_WELCOME') return 'account';
   return 'task';
 };
 
@@ -57,6 +61,7 @@ const notificationCategoryLabel = (type = '') =>
     daily: 'Daily report',
     schedule: 'Schedule',
     reminder: 'Reminder',
+    account: 'Workspace',
     task: 'Task',
   }[notificationCategory(type)] || 'Alert');
 
@@ -68,6 +73,8 @@ const notificationBadgeClass = (type = '') =>
       'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-800/60 dark:bg-violet-950/50 dark:text-violet-300',
     reminder:
       'border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800/60 dark:bg-amber-950/50 dark:text-amber-300',
+    account:
+      'border-slate-200 bg-slate-50 text-slate-700 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-200',
     task:
       'border-blue-200 bg-blue-50 text-blue-700 dark:border-blue-800/60 dark:bg-blue-950/50 dark:text-blue-300',
   }[notificationCategory(type)] ||
@@ -78,7 +85,7 @@ const notificationTarget = (type = '') => {
   if (type === 'MEETING_REMINDER' || cat === 'schedule') {
     return { kind: 'link', to: '/schedule', label: 'Open Schedule' };
   }
-  if (cat === 'daily') {
+  if (cat === 'daily' || cat === 'account') {
     return { kind: 'link', to: '/dashboard', label: 'Open Dashboard' };
   }
   if (cat === 'reminder') {
@@ -120,6 +127,7 @@ const RemindersPage = () => {
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(isNotificationSoundEnabled);
+  const [audioUnlocked, setAudioUnlocked] = useState(isAudioUnlocked);
 
   const currentUserId = userIdOf(user);
 
@@ -135,14 +143,22 @@ const RemindersPage = () => {
         setSoundEnabled(isNotificationSoundEnabled());
       }
     };
+    const syncAudioState = (event) => {
+      setAudioUnlocked(Boolean(event?.detail));
+    };
     window.addEventListener(SOUND_EVENT, syncSound);
-    return () => window.removeEventListener(SOUND_EVENT, syncSound);
+    window.addEventListener(AUDIO_STATE_EVENT, syncAudioState);
+    return () => {
+      window.removeEventListener(SOUND_EVENT, syncSound);
+      window.removeEventListener(AUDIO_STATE_EVENT, syncAudioState);
+    };
   }, []);
 
-  const toggleSound = () => {
+  const toggleSound = async () => {
     const next = setNotificationSoundEnabled(!soundEnabled);
     setSoundEnabled(next);
     if (next) {
+      await unlockNotificationAudio();
       playNotificationSound({ force: true });
       toast.success('Notification sound on');
     } else {
@@ -150,7 +166,8 @@ const RemindersPage = () => {
     }
   };
 
-  const handleTestSound = () => {
+  const handleTestSound = async () => {
+    await unlockNotificationAudio();
     const played = playNotificationSound({ force: true });
     if (played) {
       toast.success(
@@ -653,6 +670,15 @@ const RemindersPage = () => {
               >
                 Test sound
               </button>
+              {soundEnabled && !audioUnlocked ? (
+                <button
+                  type="button"
+                  onClick={handleTestSound}
+                  className="inline-flex items-center gap-1 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs font-medium text-amber-700 transition hover:bg-amber-100 dark:border-amber-900/60 dark:bg-amber-950/40 dark:text-amber-300"
+                >
+                  Tap to enable chime
+                </button>
+              ) : null}
               <button
                 type="button"
                 onClick={markAllRead}

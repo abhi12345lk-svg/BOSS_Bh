@@ -892,6 +892,13 @@ const updateTaskStatus = async (req, res) => {
           remarkType: 'PROGRESS',
         });
       }
+      if (!isBoss) {
+        await notifyBossUsers({
+          title: 'Employee started task',
+          message: `${req.user.name} started working on: ${task.title}`,
+          type: 'TASK_UPDATED',
+        });
+      }
     } else if (nextStatus === 'DELAYED') {
       if (!['PENDING', 'IN_PROGRESS', 'DELAYED'].includes(task.status)) {
         return res.status(400).json({ message: 'This task cannot be marked as delayed' });
@@ -1311,6 +1318,21 @@ const updateCompletionNotes = async (req, res) => {
       entityId: task._id,
     });
 
+    if (req.user.role === 'BUSINESS_HEAD') {
+      await notifyBossUsers({
+        title: 'Employee updated completion note',
+        message: `${req.user.name} updated completion notes on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    } else if (!idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Completion notes updated',
+        message: `${req.user.name} updated completion notes on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    }
+
     const detail = await loadTaskDetail(task._id);
     return res.json(detail);
   } catch (error) {
@@ -1421,6 +1443,21 @@ const updateWorkLog = async (req, res) => {
       entityId: task._id,
     });
 
+    if (req.user.role === 'BUSINESS_HEAD') {
+      await notifyBossUsers({
+        title: 'Employee updated day task',
+        message: `${req.user.name} updated "${entry.title}" on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    } else if (!idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Admin updated day task',
+        message: `${req.user.name} updated "${entry.title}" on: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    }
+
     const detail = await loadTaskDetail(task._id);
     return res.json(detail);
   } catch (error) {
@@ -1453,8 +1490,24 @@ const deleteWorkLog = async (req, res) => {
       return res.status(403).json({ message: 'You can delete only your own day task entries' });
     }
 
+    const entryTitle = entry.title;
     entry.deleteOne();
     await task.save();
+
+    if (req.user.role === 'BUSINESS_HEAD') {
+      await notifyBossUsers({
+        title: 'Employee removed day task',
+        message: `${req.user.name} removed "${entryTitle}" from: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    } else if (!idsEqual(task.assignedTo, req.user._id)) {
+      await createNotification({
+        userId: task.assignedTo,
+        title: 'Admin removed day task',
+        message: `${req.user.name} removed "${entryTitle}" from: ${task.title}`,
+        type: 'TASK_UPDATED',
+      });
+    }
 
     const detail = await loadTaskDetail(task._id);
     return res.json(detail);

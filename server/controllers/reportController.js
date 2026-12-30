@@ -96,14 +96,14 @@ const upsertTodayReport = async (req, res) => {
       entityId: report._id,
     });
 
-    if (!isUpdate && req.user.role === 'BUSINESS_HEAD') {
+    if (req.user.role === 'BUSINESS_HEAD') {
       const bosses = await User.find({ role: 'BOSS', isActive: true }).select('_id');
       await Promise.all(
         bosses.map((boss) =>
           createNotification({
             userId: boss._id,
-            title: 'Daily summary submitted',
-            message: `${req.user.name} submitted today's work summary`,
+            title: isUpdate ? 'Daily summary updated' : 'Daily summary submitted',
+            message: `${req.user.name} ${isUpdate ? 'updated' : 'submitted'} today's work summary`,
             type: 'DAILY_REPORT',
           })
         )

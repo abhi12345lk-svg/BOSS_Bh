@@ -9,6 +9,7 @@ const Notification = require('../models/Notification');
 const { getIstDateKey } = require('../utils/dateRange');
 const { ACTIVE_STATUSES, COMPLETED_STATUSES } = require('../utils/taskHelpers');
 const { logActivity } = require('../utils/activityLogger');
+const { createNotification } = require('../utils/notifyHelper');
 
 const getSettings = async (req, res) => {
   return res.json({ user: req.user.toSafeObject() });
@@ -288,6 +289,14 @@ const createBusinessHead = async (req, res) => {
       action: 'USER_CREATED',
       entityType: 'User',
       entityId: created._id,
+    });
+
+    await createNotification({
+      userId: created._id,
+      title: 'Welcome to WorkDesk',
+      message: `${req.user.name} activated your Employee account for ${created.companyName}.`,
+      type: 'ACCOUNT_WELCOME',
+      skipPrefCheck: true,
     });
 
     return res.status(201).json({

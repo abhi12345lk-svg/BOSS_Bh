@@ -23,6 +23,7 @@ import {
   isNotificationSoundEnabled,
   playNotificationSound,
   setNotificationSoundEnabled,
+  unlockNotificationAudio,
 } from '../utils/notifySound';
 import { roleLabel, uploadsBaseUrl } from '../utils/taskUi';
 
@@ -480,10 +481,13 @@ const SettingsPage = () => {
                 type="checkbox"
                 className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-600"
                 checked={soundEnabled}
-                onChange={(event) => {
+                onChange={async (event) => {
                   const next = setNotificationSoundEnabled(event.target.checked);
                   setSoundEnabled(next);
-                  if (next) playNotificationSound({ force: true });
+                  if (next) {
+                    await unlockNotificationAudio();
+                    playNotificationSound({ force: true });
+                  }
                 }}
               />
               <span>
@@ -497,7 +501,8 @@ const SettingsPage = () => {
             </label>
             <button
               type="button"
-              onClick={() => {
+              onClick={async () => {
+                await unlockNotificationAudio();
                 const played = playNotificationSound({ force: true });
                 if (played) {
                   toast.success('Test sound played');
